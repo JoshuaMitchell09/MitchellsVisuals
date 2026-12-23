@@ -358,12 +358,42 @@
   }
   function sharePrompt(run) {
     const box = document.createElement("div"); box.className = "share-sheet";
-    box.innerHTML = `<p>📎 El PDF está listo. Toca para enviarlo por WhatsApp.</p><button class="btn primary" type="button">Enviar PDF</button><button class="btn ghost" type="button">Cerrar</button>`;
+    box.innerHTML = `<p>📎 El PDF está listo. Toca para enviarlo.</p><button class="btn primary" type="button">Enviar PDF</button><button class="btn ghost" type="button">Cerrar</button>`;
     const [send, close] = box.querySelectorAll("button");
     const done = () => box.parentNode && box.parentNode.removeChild(box);
     send.addEventListener("click", () => { done(); run(); }); close.addEventListener("click", done);
     (dlg.open ? dlg : document.body).appendChild(box);
   }
+
+  /* ---------- enviar por correo ---------- */
+  $("#ed-mail").addEventListener("click", async () => {
+    const to = F.client_email.value.trim();
+    if (!to || !F.client_email.checkValidity()) { $("#ed-err").textContent = "Escribe el correo del cliente en la sección «Correo» para poder enviarle la factura."; F.client_email.focus(); return; }
+    $("#ed-err").textContent = "";
+    const s = await saveIfNeeded(); if (!s) return;
+    const st = state.settings, brand = st.business_name || "Mitchell Visuals";
+    const subject = `Factura ${s.number} — ${brand}`;
+    const body = [`Hola ${s.client},`, "", `Te adjunto la factura ${s.number} de ${brand}.`, "", `Total: ${money(s.total, s.currency)}`, s.due_date && `Vence: ${fmtDate(s.due_date)}`, st.payment_info && `\nDatos de pago:\n${st.payment_info}`, "", "¡Gracias por tu confianza!", st.owner_name || brand, [st.phone, "@Mitchells_Visuals"].filter(Boolean).join(" · ")].filter((x) => x !== null && x !== undefined && x !== false).join("\n");
+    const btn = $("#ed-mail"), label = btn.textContent; btn.disabled = true; btn.textContent = "Creando PDF…";
+    let file = null;
+    try { file = await invoicePDF(s); } catch (err) { toast(err.message || "No se pudo crear el PDF"); }
+    btn.disabled = false; btn.textContent = label;
+    const mailto = `mailto:${encodeURIComponent(to).replace(/%40/g, "@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    const mobile = matchMedia("(pointer: coarse)").matches;
+    if (file && mobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+      // Celular: menú de compartir con el PDF → Gmail / Correo. El correo del cliente queda copiado.
+      try { await navigator.clipboard.writeText(to); toast(`Correo copiado: ${to} — pégalo en «Para»`); } catch (e) {}
+      const share = () => navigator.share({ files: [file], title: subject, text: body }).catch((e) => { if (e.name !== "AbortError") toast("No se pudo compartir: " + e.message); });
+      try { await navigator.share({ files: [file], title: subject, text: body }); }
+      catch (e) { if (e.name === "NotAllowedError") sharePrompt(share); else if (e.name !== "AbortError") toast("No se pudo compartir: " + e.message); }
+    } else {
+      // Computadora: descarga el PDF y abre el correo con destinatario, asunto y mensaje listos
+      if (file) { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+      location.href = mailto;
+      if (file) toast("PDF descargado: arrástralo al correo como adjunto 📎");
+    }
+    if (s.status === "borrador") { await saveInvoice({ ...s, status: "enviada" }, s.id); toast("Marcada como enviada"); }
+  });
 
   /* ---------- PDF / imprimir ---------- */
   function invoiceHTML(i) {

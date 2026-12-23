@@ -194,23 +194,28 @@
     $("#ed-totals").innerHTML = `<dt>Subtotal</dt><dd>${money(sub, cur)}</dd>${d.discount ? `<dt>Descuento</dt><dd>− ${money(d.discount, cur)}</dd>` : ""}<dt>IVA ${d.tax_rate}%</dt><dd>${money(tax, cur)}</dd><dt class="big">Total</dt><dd class="big">${money(base + tax, cur)}</dd>`;
   }
   F.addEventListener("input", calc);
-  $("#add-item").addEventListener("click", () => { itemRow({ description: "", qty: 1, price: "", type: svcType || "Otro" }); calc(); $("#items .it:last-child [data-k=description]").focus(); });
+  $("#add-item").addEventListener("click", () => { itemRow({ description: "", qty: 1, price: "", type: [...svcTypes].pop() || "Otro" }); calc(); $("#items .it:last-child [data-k=description]").focus(); });
 
-  /* Selector rápido: tipo de trabajo → servicios del catálogo */
-  let svcType = "";
+  /* Selector rápido: se pueden marcar VARIOS tipos de trabajo; abajo salen
+     los servicios de cada tipo marcado, agrupados. */
+  const svcTypes = new Set();
   function renderSvcTypes() {
-    $("#svc-types").innerHTML = TYPES.map((t) => `<button type="button" data-t="${t}" aria-pressed="${t === svcType}"><i style="background:${TCOLOR[t]}"></i>${t}</button>`).join("");
+    $("#svc-types").innerHTML = TYPES.map((t) => `<button type="button" data-t="${t}" aria-pressed="${svcTypes.has(t)}"><i style="background:${TCOLOR[t]}"></i>${t}${svcTypes.has(t) ? " ✓" : ""}</button>`).join("");
     const box = $("#svc-items");
-    if (!svcType) { box.hidden = true; return; }
-    const list = catalog().filter((c) => c.type === svcType);
+    if (!svcTypes.size) { box.hidden = true; return; }
     box.hidden = false;
-    box.innerHTML = list.map((c, k) => `<button type="button" data-c="${k}">${esc(c.name)}${c.price ? `<small>${money(c.price)}</small>` : ""}</button>`).join("") +
-      `<button type="button" class="free" data-free>+ Otro trabajo de ${esc(svcType.toLowerCase())}</button>`;
+    const cat = catalog();
+    box.innerHTML = TYPES.filter((t) => svcTypes.has(t)).map((t) => `<div class="svc-group"><span class="mono" style="color:${TCOLOR[t]}">${esc(t)}</span><div class="svc-list">${
+      cat.map((c, k) => (c.type === t ? `<button type="button" data-c="${k}">${esc(c.name)}${c.price ? `<small>${money(c.price)}</small>` : ""}</button>` : "")).join("") +
+      `<button type="button" class="free" data-free="${esc(t)}">+ Otro trabajo de ${esc(t.toLowerCase())}</button>`}</div></div>`).join("");
   }
-  $("#svc-types").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; svcType = svcType === b.dataset.t ? "" : b.dataset.t; renderSvcTypes(); });
+  $("#svc-types").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-t]"); if (!b) return;
+    svcTypes.has(b.dataset.t) ? svcTypes.delete(b.dataset.t) : svcTypes.add(b.dataset.t); renderSvcTypes();
+  });
   $("#svc-items").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    const c = b.dataset.free != null ? { type: svcType, name: "", price: "" } : catalog().filter((x) => x.type === svcType)[+b.dataset.c];
+    const c = b.dataset.free != null ? { type: b.dataset.free, name: "", price: "" } : catalog()[+b.dataset.c];
     // reemplaza la línea vacía inicial si no se ha usado
     const rows = $$("#items .it"), last = rows[rows.length - 1];
     if (rows.length === 1 && !$("[data-k=description]", last).value && !$("[data-k=price]", last).value) last.remove();
@@ -228,7 +233,8 @@
     for (const k of ["client", "client_tax_id", "client_phone", "client_email", "issue_date", "due_date", "currency", "status", "notes", "discount", "tax_rate"]) if (F[k]) F[k].value = v[k] ?? "";
     (v.items.length ? v.items : [undefined]).forEach((it) => itemRow(it));
     $("#ed-number").textContent = inv ? inv.number : "Nueva factura";
-    svcType = ""; renderSvcTypes();
+    // al abrir una factura existente, quedan marcados los tipos que ya tiene
+    svcTypes.clear(); if (inv) typesOf(inv).forEach((t) => svcTypes.add(t)); renderSvcTypes();
     $("#ed-delete").hidden = !inv;
     calc(); dlg.showModal();
     if (!inv) F.client.focus();
@@ -274,24 +280,66 @@
   function printInvoice(i) {
     const st = state.settings, cur = i.currency;
     const brand = st.business_name || "Mitchell Visuals";
+    const status = effStatus(i);
+    const stamp = status === "pagada" ? `<div class="iv-stamp">Pagada<small>${fmtDate(i.paid_date)}</small></div>` : status === "anulada" ? `<div class="iv-stamp void">Anulada</div>` : "";
     $("#print").innerHTML = `
-      <div class="p-head">
-        <div class="p-brand" style="display:flex;gap:14px;align-items:center"><img src="../assets/mark.png" alt="" /><div><h1>${esc(brand)}</h1>
-          <p>${[st.owner_name, st.tax_id && "Céd. " + st.tax_id].filter(Boolean).map(esc).join(" · ")}</p>
-          <p>${[st.phone, st.email].filter(Boolean).map(esc).join(" · ")}</p><p>${esc(st.address || "")}</p></div></div>
-        <div class="p-meta"><h2>Factura ${esc(i.number)}</h2><span class="p-tag">Proforma · Comprobante interno</span>
-          <p>Emitida: ${fmtDate(i.issue_date)}</p>${i.due_date ? `<p>Vence: ${fmtDate(i.due_date)}</p>` : ""}<p>Estado: ${esc(effStatus(i))}${i.paid_date ? " (" + fmtDate(i.paid_date) + ")" : ""}</p></div>
-      </div>
-      <div class="p-to"><div><h4>Cliente</h4><p><b>${esc(i.client)}</b></p>${i.client_tax_id ? `<p>Céd. ${esc(i.client_tax_id)}</p>` : ""}<p>${[i.client_phone, i.client_email].filter(Boolean).map(esc).join(" · ")}</p></div>
-        ${st.payment_info ? `<div><h4>Datos de pago</h4><p style="white-space:pre-line">${esc(st.payment_info)}</p></div>` : ""}</div>
-      <table class="p-items"><thead><tr><th>Descripción</th><th class="r">Cant.</th><th class="r">Precio</th><th class="r">Total</th></tr></thead>
-        <tbody>${i.items.map((it) => `<tr><td>${esc(it.description)}${it.type && it.type !== "Otro" ? `<br><small style="color:#888">${esc(it.type)}</small>` : ""}</td><td class="r">${it.qty}</td><td class="r">${money(it.price, cur)}</td><td class="r">${money(it.qty * it.price, cur)}</td></tr>`).join("")}</tbody></table>
-      <div class="p-tot"><span>Subtotal</span><span>${money(i.subtotal, cur)}</span>${i.discount ? `<span>Descuento</span><span>− ${money(i.discount, cur)}</span>` : ""}<span>IVA ${i.tax_rate}%</span><span>${money(i.tax, cur)}</span><span class="big">Total</span><span class="big">${money(i.total, cur)}</span></div>
-      ${i.notes ? `<div class="p-notes"><b>Notas</b>\n${esc(i.notes)}</div>` : ""}
-      ${st.invoice_note ? `<div class="p-notes">${esc(st.invoice_note)}</div>` : ""}
-      <p class="p-legal">Documento proforma para control interno. No sustituye el comprobante electrónico emitido ante el Ministerio de Hacienda de Costa Rica.</p>`;
+      <div class="iv">
+        <img class="iv-mark" src="../assets/goat-watermark.png" alt="" aria-hidden="true" />
+        <header class="iv-head">
+          <div class="iv-brand">
+            <img src="../assets/logo.png" alt="" class="iv-logo" />
+            <div><p class="iv-name">${esc(brand)}</p>
+              <p>${[st.owner_name, st.tax_id && "Céd. " + st.tax_id].filter(Boolean).map(esc).join(" · ")}</p>
+              <p>${[st.phone, st.email].filter(Boolean).map(esc).join(" · ")}</p>
+              ${st.address ? `<p>${esc(st.address)}</p>` : ""}</div>
+          </div>
+          <div class="iv-title"><p class="iv-k">Factura proforma</p><h1>Factura</h1><p class="iv-num">${esc(i.number)}</p></div>
+        </header>
+        <div class="iv-bar"></div>
+
+        <section class="iv-info">
+          <div><h4>Facturar a</h4><p class="iv-client">${esc(i.client)}</p>
+            ${i.client_tax_id ? `<p>Céd. ${esc(i.client_tax_id)}</p>` : ""}
+            ${[i.client_phone, i.client_email].filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join("")}</div>
+          <div class="iv-dates">
+            <div><h4>Emitida</h4><p>${fmtDate(i.issue_date)}</p></div>
+            ${i.due_date ? `<div><h4>Vence</h4><p>${fmtDate(i.due_date)}</p></div>` : ""}
+            <div><h4>Moneda</h4><p>${cur === "CRC" ? "Colones (₡)" : "Dólares ($)"}</p></div>
+          </div>
+        </section>
+
+        <table class="iv-items">
+          <thead><tr><th>#</th><th>Descripción</th><th class="r">Cant.</th><th class="r">Precio</th><th class="r">Total</th></tr></thead>
+          <tbody>${i.items.map((it, k) => `<tr><td class="iv-n">${String(k + 1).padStart(2, "0")}</td><td><b>${esc(it.description)}</b>${it.type && it.type !== "Otro" ? `<span class="iv-type">${esc(it.type)}</span>` : ""}</td><td class="r">${it.qty}</td><td class="r">${money(it.price, cur)}</td><td class="r">${money(it.qty * it.price, cur)}</td></tr>`).join("")}</tbody>
+        </table>
+
+        <section class="iv-bottom">
+          <div class="iv-left">
+            ${st.payment_info ? `<div class="iv-box"><h4>Datos de pago</h4><p>${esc(st.payment_info)}</p></div>` : ""}
+            ${i.notes ? `<div class="iv-box"><h4>Notas</h4><p>${esc(i.notes)}</p></div>` : ""}
+          </div>
+          <div class="iv-tot">
+            <div><span>Subtotal</span><span>${money(i.subtotal, cur)}</span></div>
+            ${i.discount ? `<div><span>Descuento</span><span>− ${money(i.discount, cur)}</span></div>` : ""}
+            <div><span>IVA ${i.tax_rate}%</span><span>${money(i.tax, cur)}</span></div>
+            <div class="iv-grand"><span>Total</span><span>${money(i.total, cur)}</span></div>
+          </div>
+        </section>
+
+        <div class="iv-thanks"><p>${esc(st.invoice_note || "¡Gracias por tu confianza!")}</p>${stamp}</div>
+
+        <footer class="iv-foot">
+          <div class="iv-foot-in">
+            <span class="iv-slogan">Cabra solo hay una.</span>
+            <span>${[st.phone, st.email, "@Mitchells_Visuals"].filter(Boolean).map(esc).join("  ·  ")}</span>
+          </div>
+          <p class="iv-legal">Documento proforma para control interno. No sustituye el comprobante electrónico emitido ante el Ministerio de Hacienda de Costa Rica.</p>
+        </footer>
+      </div>`;
     const t = document.title; document.title = `${i.number} — ${i.client}`;
-    setTimeout(() => { window.print(); document.title = t; }, 120);
+    const go = () => setTimeout(() => { window.print(); document.title = t; }, 150);
+    const imgs = $$("#print img"); let left = imgs.length;
+    if (!left) go(); else imgs.forEach((im) => (im.complete ? --left || go() : im.addEventListener("load", () => --left || go(), { once: true })));
   }
 
   /* ---------- GASTOS ---------- */

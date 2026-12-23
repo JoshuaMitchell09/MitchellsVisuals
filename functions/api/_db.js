@@ -37,6 +37,8 @@ export async function readJson(request) {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// "Hoy" según la hora de Costa Rica (el servidor de Cloudflare usa UTC, 6 h adelantado)
+export const crToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
 const STATUSES = ["borrador", "enviada", "pagada", "anulada"];
 const CURRENCIES = ["CRC", "USD"];
 export const METHODS = ["SINPE Móvil", "Efectivo", "Tarjeta", "Transferencia", "Otro"];
@@ -77,7 +79,7 @@ export function cleanInvoice(b) {
   const tax = round2(base * tax_rate / 100);
   const total = round2(base + tax);
   let paid_date = str(b.paid_date, 10);
-  if (status === "pagada" && !DATE.test(paid_date)) paid_date = new Date().toISOString().slice(0, 10);
+  if (status === "pagada" && !DATE.test(paid_date)) paid_date = crToday();
   if (status !== "pagada") paid_date = "";
   return {
     errors,

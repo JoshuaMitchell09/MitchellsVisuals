@@ -46,6 +46,7 @@
       <div class="view-head">
         <div><p class="mono k">Contabilidad</p><h2>Resumen <span id="year-label"></span></h2></div>
         <div class="row">
+          <select id="month" aria-label="Mes"></select>
           <select id="year" aria-label="Año"></select>
           <button class="btn primary" data-new-invoice type="button">Nueva factura <span>+</span></button>
         </div>
@@ -56,7 +57,7 @@
         <div class="chart" id="chart"></div>
         <p class="note mono" id="usd-note"></p>
       </div>
-      <div class="panel"><div class="panel-head"><h3>Ingresos por tipo de trabajo</h3><span class="mono note">Cobrado en el año, sin IVA</span></div><div id="by-type"></div></div>
+      <div class="panel"><div class="panel-head"><h3>Ingresos por tipo de trabajo</h3><span class="mono note">Cobrado en el periodo elegido, sin IVA</span></div><div id="by-type"></div></div>
       <div class="split">
         <div class="panel"><div class="panel-head"><h3>Por cobrar</h3></div><div id="pending"></div></div>
         <div class="panel"><div class="panel-head"><h3>Gastos por categoría</h3></div><div id="cats"></div></div>

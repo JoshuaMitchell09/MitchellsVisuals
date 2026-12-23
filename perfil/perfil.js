@@ -6,7 +6,10 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (t = "") => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const today = () => new Date().toLocaleDateString("en-CA");
+  // Todas las fechas se calculan con la hora de Costa Rica, aunque estés de viaje.
+  const TZ = "America/Costa_Rica";
+  const today = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
+  const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "setiembre", "octubre", "noviembre", "diciembre"];
   const addDays = (d, n) => { const x = new Date(d + "T12:00"); x.setDate(x.getDate() + n); return x.toLocaleDateString("en-CA"); };
   const fmtDate = (d) => (d ? new Date(d + "T12:00").toLocaleDateString("es-CR", { day: "numeric", month: "short", year: "numeric" }) : "—");
   const money = (n, cur = "CRC") => new Intl.NumberFormat("es-CR", { style: "currency", currency: cur, maximumFractionDigits: cur === "CRC" ? 0 : 2 }).format(n || 0);
@@ -78,18 +81,43 @@
 
   /* ---------- RESUMEN ---------- */
   function fillYears() {
-    const ys = new Set([new Date().getFullYear()]);
+    const ys = new Set([+today().slice(0, 4)]);
     state.invoices.forEach((i) => ys.add(+i.issue_date.slice(0, 4)));
     state.expenses.forEach((x) => ys.add(+x.date.slice(0, 4)));
-    const sel = $("#year"), cur = sel.value || String(new Date().getFullYear());
+    const sel = $("#year"), cur = sel.value || today().slice(0, 4);
     sel.innerHTML = [...ys].sort((a, b) => b - a).map((y) => `<option>${y}</option>`).join("");
     sel.value = cur;
+    const ms = $("#month");
+    if (!ms.options.length) {
+      ms.innerHTML = `<option value="">Todo el año</option>` + MONTHS_LONG.map((m, k) => `<option value="${String(k + 1).padStart(2, "0")}">${m[0].toUpperCase() + m.slice(1)}</option>`).join("");
+      ms.value = today().slice(5, 7); // arranca en el mes actual
+    }
   }
   $("#year").addEventListener("change", renderSummary);
+  $("#month").addEventListener("change", renderSummary);
+
+  /* Si dejas el perfil abierto, detecta el cambio de día, mes y año solo */
+  let lastDay = today();
+  setInterval(() => {
+    const t = today(); if (t === lastDay) return;
+    const newYear = t.slice(0, 4) !== lastDay.slice(0, 4), newMonth = t.slice(0, 7) !== lastDay.slice(0, 7);
+    if ($("#year").value === lastDay.slice(0, 4) && ($("#month").value === lastDay.slice(5, 7) || $("#month").value === "")) {
+      fillYears(); $("#year").value = t.slice(0, 4); if (newMonth && $("#month").value) $("#month").value = t.slice(5, 7);
+    }
+    lastDay = t;
+    if (EF && !editingExp) EF.date.value = t;
+    renderAll();
+    if (newYear) toast(`¡Feliz ${t.slice(0, 4)}! Las facturas empiezan en MV-${t.slice(0, 4)}-001 🐐`);
+    else if (newMonth) toast(`Nuevo mes: ${MONTHS_LONG[+t.slice(5, 7) - 1]} ${t.slice(0, 4)}`);
+  }, 30000);
 
   function renderSummary() {
-    const y = $("#year").value; $("#year-label").textContent = y;
-    const inY = (d) => d && d.startsWith(y);
+    const y = $("#year").value, m = $("#month").value;
+    const period = m ? `${y}-${m}` : y;
+    const pName = m ? `${MONTHS_LONG[+m - 1]} ${y}` : y;
+    $("#year-label").textContent = pName;
+    const inY = (d) => d && d.startsWith(period);
+    const inYear = (d) => d && d.startsWith(y);
     const crc = (c) => c === "CRC";
     const paid = state.invoices.filter((i) => i.status === "pagada" && inY(i.paid_date || i.issue_date));
     const cobrado = paid.filter((i) => crc(i.currency)).reduce((s, i) => s + i.total, 0);
@@ -101,19 +129,19 @@
     const gastos = gastosY.filter((x) => crc(x.currency)).reduce((s, x) => s + x.amount, 0);
     const balance = cobrado - iva - gastos;
     $("#cards").innerHTML = [
-      ["hl", "Cobrado " + y, money(cobrado), `${paid.length} factura${paid.length === 1 ? "" : "s"} pagada${paid.length === 1 ? "" : "s"}`],
+      ["hl", "Cobrado " + (m ? MONTHS_LONG[+m - 1] : y), money(cobrado), `${paid.length} factura${paid.length === 1 ? "" : "s"} pagada${paid.length === 1 ? "" : "s"}`],
       ["", "Por cobrar", money(porCobrar), vencidas ? `<span class="neg">${vencidas} vencida${vencidas === 1 ? "" : "s"}</span>` : `${open.length} enviada${open.length === 1 ? "" : "s"}`],
-      ["", "Gastos " + y, money(gastos), `${gastosY.length} registro${gastosY.length === 1 ? "" : "s"}`],
+      ["", "Gastos " + (m ? MONTHS_LONG[+m - 1] : y), money(gastos), `${gastosY.length} registro${gastosY.length === 1 ? "" : "s"}`],
       ["", "Ganancia neta", `<span class="${balance >= 0 ? "pos" : "neg"}">${money(balance)}</span>`, "Cobrado − IVA − gastos"],
       ["", "IVA cobrado", money(iva), "Para tu declaración"],
     ].map(([c, k, v, s]) => `<div class="card ${c}"><span class="mono">${k}</span><b>${v}</b><small>${s}</small></div>`).join("");
 
     // gráfico mensual (colones)
     const inM = Array(12).fill(0), outM = Array(12).fill(0);
-    paid.filter((i) => crc(i.currency)).forEach((i) => (inM[+(i.paid_date || i.issue_date).slice(5, 7) - 1] += i.total));
-    gastosY.filter((x) => crc(x.currency)).forEach((x) => (outM[+x.date.slice(5, 7) - 1] += x.amount));
+    state.invoices.filter((i) => i.status === "pagada" && crc(i.currency) && inYear(i.paid_date || i.issue_date)).forEach((i) => (inM[+(i.paid_date || i.issue_date).slice(5, 7) - 1] += i.total));
+    state.expenses.filter((x) => crc(x.currency) && inYear(x.date)).forEach((x) => (outM[+x.date.slice(5, 7) - 1] += x.amount));
     const max = Math.max(1, ...inM, ...outM);
-    $("#chart").innerHTML = MONTHS.map((m, k) => `<div class="mcol" title="${m}: cobrado ${money(inM[k])} · gastos ${money(outM[k])}"><div class="bars"><i class="bar in" style="height:${(inM[k] / max) * 100}%"></i><i class="bar out" style="height:${(outM[k] / max) * 100}%"></i></div><span>${m}</span></div>`).join("");
+    $("#chart").innerHTML = MONTHS.map((mn, k) => `<div class="mcol${(m && String(k + 1).padStart(2, "0") !== $("#month").value) ? " dim" : ""}${(y + "-" + String(k + 1).padStart(2, "0")) === today().slice(0, 7) ? " now" : ""}" title="${mn}: cobrado ${money(inM[k])} · gastos ${money(outM[k])}"><div class="bars"><i class="bar in" style="height:${(inM[k] / max) * 100}%"></i><i class="bar out" style="height:${(outM[k] / max) * 100}%"></i></div><span>${mn}</span></div>`).join("");
     const usdIn = paid.filter((i) => !crc(i.currency)).reduce((s, i) => s + i.total, 0);
     const usdOut = gastosY.filter((x) => !crc(x.currency)).reduce((s, x) => s + x.amount, 0);
     $("#usd-note").textContent = usdIn || usdOut ? `Además en dólares: cobrado ${money(usdIn, "USD")} · gastos ${money(usdOut, "USD")} (no incluidos arriba).` : "Montos en colones.";
@@ -136,7 +164,7 @@
     const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
     $("#cats").innerHTML = cats.length
       ? cats.map(([c, v]) => `<div class="mini" style="flex-direction:column;gap:0"><div style="display:flex;justify-content:space-between"><span>${esc(c)}</span><span>${money(v)}</span></div><div class="cat-bar" style="width:${(v / cats[0][1]) * 100}%"></div></div>`).join("")
-      : `<p class="muted">Sin gastos registrados en ${y}.</p>`;
+      : `<p class="muted">Sin gastos registrados en ${pName}.</p>`;
   }
 
   /* ---------- FACTURAS ---------- */

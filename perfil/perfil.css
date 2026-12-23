@@ -295,3 +295,5 @@ input[type=date] { -webkit-appearance: none; appearance: none; min-height: 44px;
   .li.exp { grid-template-columns: 1fr auto; }
   #exp-month, #exp-cat-f { flex: 1; min-width: 0; }
 }
+.mcol.dim { opacity: .3; }
+.mcol.now span { color: var(--orange); }

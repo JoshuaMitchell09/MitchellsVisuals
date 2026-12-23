@@ -106,7 +106,7 @@
     .map((c) => `<a class="contact-link" href="${esc(c.url)}" target="_blank" rel="noopener"><small>${esc(c.label)}</small><b>${esc(c.value)}</b></a>`)
     .join("");
 
-  $("#year").textContent = new Date().getFullYear();
+  $("#year").textContent = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" }).slice(0, 4);
 
   // Franja "Han confiado en mí"
   const trust = S.clients.map((c) => `<span>${esc(c.name)}</span>`).join("");
@@ -139,7 +139,10 @@
   });
 
   const clock = $("#clock");
-  const tick = () => (clock.textContent = new Date().toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit", hour12: false }));
+  const tick = () => (clock.textContent = new Date().toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Costa_Rica" }));
+  // fecha de la foto polaroid de la intro: el día de hoy (hora de Costa Rica)
+  const pd = $("#polaroid-date");
+  if (pd) pd.textContent = "Mitchell Visuals — " + new Date().toLocaleDateString("es-CR", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Costa_Rica" });
   tick(); setInterval(tick, 1000);
 
   // Menú móvil

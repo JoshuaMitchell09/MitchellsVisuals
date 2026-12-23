@@ -17,6 +17,8 @@ export async function ensureSchema(db) {
       date TEXT NOT NULL, category TEXT NOT NULL, description TEXT, amount REAL NOT NULL,
       currency TEXT NOT NULL DEFAULT 'CRC', created_at TEXT NOT NULL DEFAULT (datetime('now')))`),
     db.prepare(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`),
+    // PDF de cada factura para el enlace que se manda por WhatsApp (uno por factura; el enlace no cambia)
+    db.prepare(`CREATE TABLE IF NOT EXISTS invoice_files (invoice_id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, filename TEXT NOT NULL, pdf BLOB NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))`),
     db.prepare(`CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT NOT NULL, win INTEGER NOT NULL, fails INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (ip, win))`),
   ]);
   // columnas nuevas de gastos (se agregan solas si la tabla ya existía)

@@ -26,6 +26,7 @@ export async function onRequestDelete({ env, params }) {
   const [r] = await env.DB.batch([
     env.DB.prepare("DELETE FROM invoices WHERE id = ?").bind(id),
     env.DB.prepare("UPDATE expenses SET invoice_id = NULL WHERE invoice_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM invoice_files WHERE invoice_id = ?").bind(id),
   ]);
   return r.meta.changes ? json({ ok: true }) : json({ error: "No encontrada." }, 404);
 }

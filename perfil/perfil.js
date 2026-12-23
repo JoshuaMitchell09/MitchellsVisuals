@@ -310,32 +310,46 @@
     const s = await saveIfNeeded(); if (!s) return;
     let phone = (s.client_phone || "").replace(/\D/g, ""); if (phone.length === 8) phone = "506" + phone;
     const lines = [`¡Hola ${s.client}! Te comparto la factura *${s.number}* de Mitchell Visuals.`, `Total: *${money(s.total, s.currency)}*`, s.due_date && `Vence: ${fmtDate(s.due_date)}`, state.settings.payment_info && `\nDatos de pago:\n${state.settings.payment_info}`, "\n¡Gracias por tu confianza! 🐐"].filter(Boolean);
-    const msg = lines.join("\n");
     const touch = matchMedia("(pointer: coarse)").matches;
     // en computadora se abre la pestaña de WhatsApp ya (si se espera al PDF, el navegador la bloquea)
     const waWin = touch ? null : window.open("about:blank", "_blank");
-    const btn = $("#ed-wa"), label = btn.textContent; btn.disabled = true; btn.textContent = "Creando PDF…";
-    let file = null;
-    try { file = await invoicePDF(s); } catch (err) { toast(err.message || "No se pudo crear el PDF"); }
+    const btn = $("#ed-wa"), label = btn.textContent; btn.disabled = true; btn.textContent = "Preparando factura…";
+    let file = null, link = "";
+    try {
+      file = await invoicePDF(s);
+      const r = await api("invoice-link", { method: "POST", body: { id: s.id, pdf: await fileB64(file) } });
+      link = r.url;
+    } catch (err) { if (err.message !== "auth") toast(err.message || "No se pudo preparar la factura"); }
     btn.disabled = false; btn.textContent = label;
-    const canFiles = touch && file && navigator.canShare && navigator.canShare({ files: [file] });
+    if (!file && waWin) waWin.close();
+    if (!file) return;
+    // la factura va dentro del mensaje como enlace al PDF
+    const msg = lines.join("\n") + (link ? `\n\n📄 *Tu factura en PDF:*\n${link}` : "");
+    const canFiles = touch && navigator.canShare && navigator.canShare({ files: [file] });
     if (canFiles) {
-      // Celular: menú de compartir con el PDF adjunto → elegir WhatsApp
+      // Celular: menú de compartir con el PDF adjunto + mensaje con el enlace → elegir WhatsApp
       try { await navigator.clipboard.writeText(msg); } catch (e) {}
       const share = () => navigator.share({ files: [file], text: msg, title: `Factura ${s.number}` }).catch((e) => { if (e.name !== "AbortError") toast("No se pudo compartir: " + e.message); });
       try { await navigator.share({ files: [file], text: msg, title: `Factura ${s.number}` }); }
       catch (e) { if (e.name === "NotAllowedError") sharePrompt(share); else if (e.name !== "AbortError") toast("No se pudo compartir: " + e.message); }
     } else {
-      // Computadora: descarga el PDF y abre el chat del cliente con el mensaje
-      if (file) { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-      const url = `https://api.whatsapp.com/send?${phone ? "phone=" + phone + "&" : ""}text=${encodeURIComponent(msg + (file ? "\n\n📎 Te adjunto la factura en PDF." : ""))}`;
+      // Computadora: abre el chat del cliente con el mensaje y la factura incluida (enlace al PDF)
+      const url = `https://api.whatsapp.com/send?${phone ? "phone=" + phone + "&" : ""}text=${encodeURIComponent(msg)}`;
       if (waWin) { waWin.opener = null; waWin.location.href = url; } else window.open(url, "_blank", "noopener");
-      if (file) toast("PDF descargado: arrástralo al chat de WhatsApp 📎");
+      if (!link) {
+        const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        toast("No se pudo crear el enlace: PDF descargado para adjuntarlo 📎");
+      }
     }
     if (s.status === "borrador") { await saveInvoice({ ...s, status: "enviada" }, s.id); toast("Marcada como enviada"); }
   });
 
   /* ---------- PDF real (para adjuntar en WhatsApp) ---------- */
+  async function fileB64(file) {
+    const buf = new Uint8Array(await file.arrayBuffer()); let bin = "";
+    for (let k = 0; k < buf.length; k += 8192) bin += String.fromCharCode.apply(null, buf.subarray(k, k + 8192));
+    return btoa(bin);
+  }
   const loadScript = (src) => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("No se pudo cargar el generador de PDF.")); document.head.appendChild(s); });
   let pdfLibs;
   async function invoicePDF(i) {

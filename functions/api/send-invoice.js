@@ -30,18 +30,31 @@ export async function onRequestPost({ env, request }) {
   const st = Object.fromEntries(results.map((r) => [r.key, r.value]));
   const brand = st.business_name || "Mitchell Visuals";
   const cur = inv.currency;
-  const subject = `Factura ${inv.number} — ${brand}`;
+  // estado efectivo: "vencida" = enviada con fecha límite ya pasada
+  const kind = inv.status === "enviada" && inv.due_date && inv.due_date < crToday() ? "vencida" : inv.status;
+  const subject = kind === "pagada" ? `Comprobante de pago — Factura ${inv.number} — ${brand}`
+    : kind === "anulada" ? `Factura ${inv.number} anulada — ${brand}`
+    : kind === "vencida" ? `Recordatorio de pago — Factura ${inv.number} — ${brand}`
+    : `Factura ${inv.number} — ${brand}`;
   const filename = `Factura ${inv.number} - ${inv.client}`.replace(/[\\/:*?"<>|\r\n]+/g, "").slice(0, 80) + ".pdf";
-  const lines = [
-    `Hola ${inv.client},`, "",
-    `Te adjunto la factura ${inv.number} de ${brand}.`, "",
-    `Total: ${money(inv.total, cur)}`,
-    inv.due_date ? `Vence: ${fmtDate(inv.due_date)}` : null,
-    st.payment_info ? `\nDatos de pago:\n${st.payment_info}` : null, "",
-    "¡Gracias por tu confianza!",
-    st.owner_name || brand,
-    [st.phone, "@Mitchells_Visuals"].filter(Boolean).join(" · "),
-  ].filter((x) => x !== null);
+  const total = money(inv.total, cur);
+  // párrafos del mensaje según el estado (mismo texto que en WhatsApp)
+  const paras = kind === "pagada" ? [
+      `✅ Confirmamos que recibimos tu pago de la factura ${inv.number}. ¡Muchas gracias!`,
+      `Monto pagado: ${total}` + (inv.paid_date ? `\nFecha de pago: ${fmtDate(inv.paid_date)}` : ""),
+      "Te adjunto la factura cancelada como comprobante.",
+      "Fue un gusto trabajar contigo. ¡Aquí estoy para el próximo proyecto!",
+    ] : kind === "vencida" ? [
+      `Te escribo para recordarte que la factura ${inv.number} venció el ${fmtDate(inv.due_date)} y aún está pendiente. Te la adjunto de nuevo.`,
+      `Total a pagar: ${total}`,
+      "Si ya realizaste el pago, por favor envíame el comprobante y no hagas caso a este mensaje. ¡Gracias!",
+    ] : [
+      `Te adjunto la factura ${inv.number} de ${brand}.`,
+      `Total a pagar: ${total}` + (inv.due_date ? `\nFecha límite de pago: ${fmtDate(inv.due_date)}` : ""),
+      "Cuando realices el pago, por favor envíame el comprobante. ¡Gracias por tu confianza!",
+    ];
+  const showPay = kind !== "pagada" && st.payment_info;
+  const lines = [`Hola ${inv.client},`, "", ...paras.flatMap((p, k) => (k === 1 && showPay ? [p, `\nDatos de pago:\n${st.payment_info}`, ""] : [p, ""])), st.owner_name || brand, [st.phone, "@Mitchells_Visuals"].filter(Boolean).join(" · ")];
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#141414">
   <div style="background:#0b0b0c;color:#fff;padding:22px 26px;border-bottom:4px solid #ff4a1c">
     <div style="font-size:20px;letter-spacing:1px;text-transform:uppercase">${esc(brand)}</div>
@@ -49,13 +62,14 @@ export async function onRequestPost({ env, request }) {
   </div>
   <div style="padding:24px 26px;line-height:1.6;font-size:15px">
     <p>Hola ${esc(inv.client)},</p>
-    <p>Te adjunto la factura <b>${esc(inv.number)}</b> en PDF.</p>
+    <p>${esc(paras[0])}</p>
     <table style="width:100%;border-collapse:collapse;margin:16px 0">
-      <tr><td style="padding:10px 14px;background:#0b0b0c;color:#fff;border-radius:8px 0 0 8px">TOTAL</td><td style="padding:10px 14px;background:#0b0b0c;color:#ff8a3d;text-align:right;font-size:20px;border-radius:0 8px 8px 0">${esc(money(inv.total, cur))}</td></tr>
+      <tr><td style="padding:10px 14px;background:#0b0b0c;color:#fff;border-radius:8px 0 0 8px">${kind === "pagada" ? "PAGADO ✓" : "TOTAL A PAGAR"}</td><td style="padding:10px 14px;background:#0b0b0c;color:#ff8a3d;text-align:right;font-size:20px;border-radius:0 8px 8px 0">${esc(money(inv.total, cur))}</td></tr>
     </table>
-    ${inv.due_date ? `<p style="margin:0">Vence: <b>${esc(fmtDate(inv.due_date))}</b></p>` : ""}
-    ${st.payment_info ? `<div style="margin-top:16px;padding:12px 14px;border-left:3px solid #ff4a1c;background:#f6f6f6"><div style="font-size:11px;letter-spacing:2px;color:#8a8a8a">DATOS DE PAGO</div>${esc(st.payment_info).replace(/\n/g, "<br>")}</div>` : ""}
-    <p style="margin-top:22px">¡Gracias por tu confianza!<br><b>${esc(st.owner_name || brand)}</b><br><span style="color:#8a8a8a">${esc([st.phone, "@Mitchells_Visuals"].filter(Boolean).join(" · "))}</span></p>
+    ${kind === "pagada" ? (inv.paid_date ? `<p style="margin:0">Fecha de pago: <b>${esc(fmtDate(inv.paid_date))}</b></p>` : "") : inv.due_date ? `<p style="margin:0">Fecha límite de pago: <b>${esc(fmtDate(inv.due_date))}</b></p>` : ""}
+    ${showPay ? `<div style="margin-top:16px;padding:12px 14px;border-left:3px solid #ff4a1c;background:#f6f6f6"><div style="font-size:11px;letter-spacing:2px;color:#8a8a8a">DATOS DE PAGO</div>${esc(st.payment_info).replace(/\n/g, "<br>")}</div>` : ""}
+    ${paras.slice(2).map((p) => `<p>${esc(p)}</p>`).join("")}
+    <p style="margin-top:22px"><b>${esc(st.owner_name || brand)}</b><br><span style="color:#8a8a8a">${esc([st.phone, "@Mitchells_Visuals"].filter(Boolean).join(" · "))}</span></p>
   </div>
   <div style="background:#0b0b0c;color:#fff;padding:14px 26px;font-size:13px;text-transform:uppercase;letter-spacing:1px">Cabra solo hay una.</div>
 </div>`;

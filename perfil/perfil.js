@@ -305,11 +305,48 @@
     try { const s = await saveInvoice(readForm(), state.editing && state.editing.id); state.editing = s; $("#ed-number").textContent = s.number; $("#ed-delete").hidden = false; return s; }
     catch (err) { if (err.message !== "auth") $("#ed-err").textContent = err.message; return null; }
   }
+  /* Mensaje para el cliente según el estado de la factura
+     - pendiente (borrador / enviada): cobro con total, vencimiento y datos de pago
+     - vencida: recordatorio amable de pago
+     - pagada: agradecimiento + comprobante, sin datos de pago
+     - anulada: aviso de que queda sin efecto */
+  function clientMessage(s, mode) {
+    const st = state.settings, brand = st.business_name || "Mitchell Visuals";
+    const b = (t) => (mode === "wa" ? `*${t}*` : t);
+    const total = money(s.total, s.currency), kind = effStatus(s);
+    const sign = mode === "mail" ? ["", st.owner_name || brand, [st.phone, "@Mitchells_Visuals"].filter(Boolean).join(" · ")] : [];
+    const hello = mode === "wa" ? `¡Hola ${s.client}!` : `Hola ${s.client},`;
+    const pay = st.payment_info ? [`\nDatos de pago:\n${st.payment_info}`] : [];
+    let out;
+    if (kind === "pagada") out = [
+      hello, mode === "mail" ? "" : null,
+      `✅ Confirmamos que recibimos tu pago de la factura ${b(s.number)}. ¡Muchas gracias!`,
+      `Monto pagado: ${b(total)}`,
+      s.paid_date ? `Fecha de pago: ${fmtDate(s.paid_date)}` : null,
+      "", "Te comparto la factura cancelada como comprobante.",
+      "", "Fue un gusto trabajar contigo. ¡Aquí estoy para el próximo proyecto! 🐐", ...sign];
+    else if (kind === "anulada") out = [
+      hello, mode === "mail" ? "" : null,
+      `Te informo que la factura ${b(s.number)} quedó ${b("anulada")} y no tienes que pagarla.`,
+      "Si tienes alguna duda, me escribes con gusto.", ...sign];
+    else if (kind === "vencida") out = [
+      hello, mode === "mail" ? "" : null,
+      `Te escribo para recordarte que la factura ${b(s.number)} venció el ${fmtDate(s.due_date)} y aún está pendiente.`,
+      `Total a pagar: ${b(total)}`, ...pay,
+      "", "Si ya realizaste el pago, por favor envíame el comprobante y no hagas caso a este mensaje. ¡Gracias! 🐐", ...sign];
+    else out = [
+      hello, mode === "mail" ? "" : null,
+      `Te comparto la factura ${b(s.number)} de ${brand}.`,
+      `Total a pagar: ${b(total)}`,
+      s.due_date ? `Fecha límite de pago: ${fmtDate(s.due_date)}` : null, ...pay,
+      "", "Cuando realices el pago, por favor envíame el comprobante. ¡Gracias por tu confianza! 🐐", ...sign];
+    return out.filter((x) => x !== null && x !== undefined);
+  }
   $("#ed-print").addEventListener("click", async () => { const s = await saveIfNeeded(); if (s) printInvoice(s); });
   $("#ed-wa").addEventListener("click", async () => {
     const s = await saveIfNeeded(); if (!s) return;
     let phone = (s.client_phone || "").replace(/\D/g, ""); if (phone.length === 8) phone = "506" + phone;
-    const lines = [`¡Hola ${s.client}! Te comparto la factura *${s.number}* de Mitchell Visuals.`, `Total: *${money(s.total, s.currency)}*`, s.due_date && `Vence: ${fmtDate(s.due_date)}`, state.settings.payment_info && `\nDatos de pago:\n${state.settings.payment_info}`, "\n¡Gracias por tu confianza! 🐐"].filter(Boolean);
+    const lines = clientMessage(s, "wa");
     const touch = matchMedia("(pointer: coarse)").matches;
     // en computadora se abre la pestaña de WhatsApp ya (si se espera al PDF, el navegador la bloquea)
     const waWin = touch ? null : window.open("about:blank", "_blank");
@@ -324,7 +361,7 @@
     if (!file && waWin) waWin.close();
     if (!file) return;
     // la factura va dentro del mensaje como enlace al PDF
-    const msg = lines.join("\n") + (link ? `\n\n📄 *Tu factura en PDF:*\n${link}` : "");
+    const msg = lines.join("\n") + (link ? `\n\n📄 *${effStatus(s) === "pagada" ? "Tu factura cancelada (PDF)" : "Tu factura en PDF"}:*\n${link}` : "");
     const canFiles = touch && navigator.canShare && navigator.canShare({ files: [file] });
     if (canFiles) {
       // Celular: menú de compartir con el PDF adjunto + mensaje con el enlace → elegir WhatsApp
@@ -390,8 +427,9 @@
     $("#ed-err").textContent = "";
     const s = await saveIfNeeded(); if (!s) return;
     const st = state.settings, brand = st.business_name || "Mitchell Visuals";
-    const subject = `Factura ${s.number} — ${brand}`;
-    const body = [`Hola ${s.client},`, "", `Te adjunto la factura ${s.number} de ${brand}.`, "", `Total: ${money(s.total, s.currency)}`, s.due_date && `Vence: ${fmtDate(s.due_date)}`, st.payment_info && `\nDatos de pago:\n${st.payment_info}`, "", "¡Gracias por tu confianza!", st.owner_name || brand, [st.phone, "@Mitchells_Visuals"].filter(Boolean).join(" · ")].filter((x) => x !== null && x !== undefined && x !== false).join("\n");
+    const kind = effStatus(s);
+    const subject = kind === "pagada" ? `Comprobante de pago — Factura ${s.number} — ${brand}` : kind === "anulada" ? `Factura ${s.number} anulada — ${brand}` : kind === "vencida" ? `Recordatorio de pago — Factura ${s.number} — ${brand}` : `Factura ${s.number} — ${brand}`;
+    const body = clientMessage(s, "mail").join("\n");
     const btn = $("#ed-mail"), label = btn.textContent;
     if (state.mail) {
       // Envío automático desde el servidor (Resend) con el PDF adjunto

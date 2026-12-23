@@ -262,3 +262,36 @@ input[type=date] { -webkit-appearance: none; appearance: none; min-height: 44px;
 .svc-items { flex-direction: column; gap: 12px; }
 .svc-group { display: flex; flex-direction: column; gap: 6px; }
 .svc-list { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---------- gastos mejorados ---------- */
+.exp-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.exp-form { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; }
+.exp-form .wide { grid-column: span 2; }
+.exp-mode { grid-column: 1 / -1; }
+.exp-form label.check { flex-direction: row; align-items: center; gap: 10px; height: 44px; font-size: .66rem; color: var(--text); cursor: pointer; }
+.exp-form label.check input { width: 18px; height: 18px; accent-color: var(--orange); }
+.exp-btns { display: flex; gap: 8px; justify-content: flex-end; }
+.quick { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.quick button { height: 32px; padding: 0 12px; border-radius: 100px; border: 1px solid var(--line); background: var(--bg3); color: var(--muted); font: 500 .78rem var(--f); cursor: pointer; }
+.quick button:hover { color: var(--text); border-color: var(--orange); }
+.exp-month { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 18px; background: var(--bg3); border-top: 1px solid var(--line); font: 400 1rem var(--cond); text-transform: uppercase; }
+.exp-month:first-child { border-top: 0; }
+.exp-month span:last-child { color: var(--orange); }
+.li.exp { grid-template-columns: 100px 1fr 1.4fr 150px auto; }
+.li.exp .sub { display: block; color: var(--faint); font-size: .74rem; margin-top: 2px; }
+.li.exp .sub b { color: var(--orange2); font-weight: 500; }
+.li.exp.editing { background: rgba(255,74,28,.08); }
+.recur { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 14px 18px; border-radius: 14px; border: 1px dashed rgba(255,74,28,.5); background: rgba(255,74,28,.06); }
+.recur p { font-size: .92rem; }
+.ed-profit { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; padding: 10px 12px; border-radius: 10px; background: var(--bg3); font-size: .85rem; }
+.ed-profit dd { text-align: right; font-family: var(--cond); font-size: 1.05rem; }
+.ed-profit .big { color: var(--text); font-size: 1.2rem; }
+@media (max-width: 900px) {
+  .exp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .exp-cards .card:first-child { grid-column: auto; }
+  .exp-form { grid-template-columns: 1fr 1fr; }
+  .exp-form .wide, .exp-btns { grid-column: 1 / -1; }
+  .exp-btns .btn { flex: 1; }
+  .li.exp { grid-template-columns: 1fr auto; }
+  #exp-month, #exp-cat-f { flex: 1; min-width: 0; }
+}

@@ -83,14 +83,27 @@
 
     <!-- GASTOS -->
     <section class="view" data-view="gastos" hidden>
-      <div class="view-head"><div><p class="mono k">Contabilidad</p><h2>Gastos</h2></div></div>
+      <div class="view-head">
+        <div><p class="mono k">Contabilidad</p><h2>Gastos</h2></div>
+        <div class="row">
+          <select id="exp-month" aria-label="Mes"></select>
+          <select id="exp-cat-f" aria-label="Categoría"><option value="">Todas las categorías</option></select>
+        </div>
+      </div>
+      <div class="cards exp-cards" id="exp-cards"></div>
+      <div class="recur" id="recur" hidden></div>
       <form class="panel exp-form" id="exp-form">
+        <p class="mono k exp-mode" id="exp-mode">Nuevo gasto</p>
         <label>Fecha<input name="date" type="date" required /></label>
-        <label>Categoría<input name="category" list="exp-cats" required placeholder="Equipo, transporte…" /></label>
-        <label class="wide">Descripción<input name="description" placeholder="Opcional" /></label>
+        <label>Categoría<input name="category" list="exp-cats" required placeholder="Gasolina, equipo…" autocomplete="off" /></label>
+        <label class="wide">Descripción<input name="description" placeholder="Ej: Gasolina para el partido en Liberia" /></label>
         <label>Monto<input name="amount" type="number" min="0" step="0.01" inputmode="decimal" required /></label>
         <label>Moneda<select name="currency"><option>CRC</option><option>USD</option></select></label>
-        <button class="btn primary" type="submit">Agregar gasto</button>
+        <label>Método de pago<select name="method"><option value="">—</option><option>SINPE Móvil</option><option>Efectivo</option><option>Tarjeta</option><option>Transferencia</option><option>Otro</option></select></label>
+        <label class="wide">Trabajo / cliente (opcional)<select name="invoice_id" id="exp-invoice"><option value="">Gasto general del negocio</option></select></label>
+        <label class="check"><input type="checkbox" name="recurring" /> Se repite cada mes</label>
+        <div class="exp-btns"><button class="btn ghost" type="button" id="exp-cancel" hidden>Cancelar</button><button class="btn primary" type="submit" id="exp-save">Agregar gasto</button></div>
+        <div class="quick" id="exp-quick"></div>
         <datalist id="exp-cats"></datalist>
       </form>
       <div class="list" id="exp-list"></div>
@@ -161,6 +174,7 @@
           <label>Descuento<input name="discount" type="number" min="0" step="0.01" value="0" /></label>
           <label>IVA<select name="tax_rate"><option value="13">13 %</option><option value="4">4 %</option><option value="2">2 %</option><option value="1">1 %</option><option value="0">Sin IVA</option></select></label>
           <dl id="ed-totals"></dl>
+          <div class="ed-profit" id="ed-profit" hidden></div>
         </div>
       </div>
       <p class="err mono" id="ed-err" role="alert"></p>

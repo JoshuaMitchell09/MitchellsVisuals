@@ -23,6 +23,9 @@ export async function onRequestPut({ env, params, request }) {
 
 export async function onRequestDelete({ env, params }) {
   const id = idOf(params); if (!id) return json({ error: "No encontrada." }, 404);
-  const r = await env.DB.prepare("DELETE FROM invoices WHERE id = ?").bind(id).run();
+  const [r] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM invoices WHERE id = ?").bind(id),
+    env.DB.prepare("UPDATE expenses SET invoice_id = NULL WHERE invoice_id = ?").bind(id),
+  ]);
   return r.meta.changes ? json({ ok: true }) : json({ error: "No encontrada." }, 404);
 }

@@ -10,7 +10,7 @@ export async function onRequestPost({ env, request }) {
   if (!b) return json({ error: "Datos inválidos." }, 400);
   const { errors, value: v } = cleanExpense(b);
   if (errors.length) return json({ error: errors.join(" ") }, 400);
-  const row = await env.DB.prepare("INSERT INTO expenses (date, category, description, amount, currency) VALUES (?,?,?,?,?) RETURNING *")
-    .bind(v.date, v.category, v.description, v.amount, v.currency).first();
+  const row = await env.DB.prepare("INSERT INTO expenses (date, category, description, amount, currency, invoice_id, method, recurring) VALUES (?,?,?,?,?,?,?,?) RETURNING *")
+    .bind(v.date, v.category, v.description, v.amount, v.currency, v.invoice_id, v.method, v.recurring).first();
   return json(row, 201);
 }

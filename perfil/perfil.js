@@ -26,7 +26,8 @@
   const tagHtml = (t) => `<span class="tag"><i style="background:${TCOLOR[t] || TCOLOR.Otro}"></i>${esc(t)}</span>`;
   const typesOf = (inv) => [...new Set((inv.items || []).map((it) => it.type || "Otro"))];
   const catalog = () => { try { const c = JSON.parse(state.settings.catalog || "null"); return Array.isArray(c) && c.length ? c : DEFAULT_CATALOG; } catch { return DEFAULT_CATALOG; } };
-  const CATS = ["Equipo", "Lentes y accesorios", "Transporte", "Combustible", "Software y suscripciones", "Publicidad", "Comida", "Internet y teléfono", "Impresiones", "Impuestos", "Otros"];
+  const CATS = ["Gasolina", "Peajes y parqueo", "Transporte / Uber", "Comida en eventos", "Equipo y cámaras", "Lentes y accesorios", "Baterías y tarjetas de memoria", "Mantenimiento de equipo", "Software y suscripciones", "Almacenamiento en la nube", "Internet y teléfono", "Publicidad y redes", "Asistente o ayudante", "Entradas y acreditaciones", "Impresiones", "Impuestos y cargas sociales", "Otros"];
+  const QUICK = [["Gasolina", "⛽"], ["Peajes y parqueo", "🅿️"], ["Comida en eventos", "🍔"], ["Software y suscripciones", "💻"], ["Equipo y cámaras", "📷"], ["Mantenimiento de equipo", "🔧"]];
 
   const state = { invoices: [], expenses: [], settings: {}, filter: "", editing: null };
 
@@ -191,7 +192,16 @@
     const d = readForm(), cur = d.currency;
     $$("#items .it").forEach((r, k) => ($(".lt", r).textContent = money(d.items[k].qty * d.items[k].price, cur)));
     const sub = d.items.reduce((s, it) => s + it.qty * it.price, 0), base = Math.max(0, sub - d.discount), tax = base * d.tax_rate / 100;
+    renderProfit(base, cur);
     $("#ed-totals").innerHTML = `<dt>Subtotal</dt><dd>${money(sub, cur)}</dd>${d.discount ? `<dt>Descuento</dt><dd>− ${money(d.discount, cur)}</dd>` : ""}<dt>IVA ${d.tax_rate}%</dt><dd>${money(tax, cur)}</dd><dt class="big">Total</dt><dd class="big">${money(base + tax, cur)}</dd>`;
+  }
+  function renderProfit(base, cur) {
+    const box = $("#ed-profit"), inv = state.editing;
+    const ex = inv ? state.expenses.filter((x) => x.invoice_id === inv.id && x.currency === cur) : [];
+    if (!ex.length) { box.hidden = true; return; }
+    const g = ex.reduce((s, x) => s + x.amount, 0);
+    box.hidden = false;
+    box.innerHTML = `<dt>Gastos de este trabajo (${ex.length})</dt><dd>− ${money(g, cur)}</dd><dt class="big">Ganancia (sin IVA)</dt><dd class="big ${base - g >= 0 ? "pos" : "neg"}">${money(base - g, cur)}</dd>`;
   }
   F.addEventListener("input", calc);
   $("#add-item").addEventListener("click", () => { itemRow({ description: "", qty: 1, price: "", type: [...svcTypes].pop() || "Otro" }); calc(); $("#items .it:last-child [data-k=description]").focus(); });
@@ -344,28 +354,122 @@
 
   /* ---------- GASTOS ---------- */
   const EF = $("#exp-form");
-  $("#exp-cats").innerHTML = CATS.map((c) => `<option value="${c}">`).join("");
+  let editingExp = null;
+  const monthKey = (d) => d.slice(0, 7);
+  const monthName = (k) => { const [y, m] = k.split("-"); return `${["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Setiembre","Octubre","Noviembre","Diciembre"][+m - 1]} ${y}`; };
+  const invLabel = (id) => { const i = state.invoices.find((x) => x.id == id); return i ? `${i.number} · ${i.client}` : ""; };
   EF.date.value = today();
+  $("#exp-quick").innerHTML = QUICK.map(([c, e]) => `<button type="button" data-q="${esc(c)}">${e} ${esc(c)}</button>`).join("");
+  $("#exp-quick").addEventListener("click", (e) => { const b = e.target.closest("[data-q]"); if (!b) return; EF.category.value = b.dataset.q; EF.amount.focus(); });
+
+  function fillExpInvoices() {
+    const sel = $("#exp-invoice"), cur = sel.value;
+    sel.innerHTML = `<option value="">Gasto general del negocio</option>` + state.invoices.filter((i) => i.status !== "anulada").map((i) => `<option value="${i.id}">${esc(i.number)} · ${esc(i.client)}</option>`).join("");
+    sel.value = cur;
+  }
+  function resetExpForm() {
+    const wasEditing = editingExp; editingExp = null; const d = EF.date.value; EF.reset(); EF.date.value = (!wasEditing && d) || today();
+    $("#exp-mode").textContent = "Nuevo gasto"; $("#exp-save").textContent = "Agregar gasto"; $("#exp-cancel").hidden = true;
+    $$("#exp-list .li.exp").forEach((r) => r.classList.remove("editing"));
+  }
+  $("#exp-cancel").addEventListener("click", resetExpForm);
   EF.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const body = Object.fromEntries(new FormData(EF).entries());
+    body.recurring = EF.recurring.checked;
     try {
-      const row = await api("expenses", { method: "POST", body: Object.fromEntries(new FormData(EF).entries()) });
-      state.expenses.unshift(row); state.expenses.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-      const keepDate = EF.date.value; EF.reset(); EF.date.value = keepDate; EF.category.focus();
-      fillYears(); renderAll(); toast("Gasto agregado");
+      const row = editingExp ? await api("expenses/" + editingExp, { method: "PUT", body }) : await api("expenses", { method: "POST", body });
+      state.expenses = state.expenses.filter((x) => x.id !== row.id); state.expenses.push(row);
+      state.expenses.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+      toast(editingExp ? "Gasto actualizado" : "Gasto agregado");
+      resetExpForm(); EF.category.focus();
+      fillYears(); renderAll();
     } catch (err) { if (err.message !== "auth") toast(err.message); }
   });
+  $("#exp-month").addEventListener("change", renderExpenses);
+  $("#exp-cat-f").addEventListener("change", renderExpenses);
+
   function renderExpenses() {
     const all = [...new Set([...CATS, ...state.expenses.map((x) => x.category)])];
     $("#exp-cats").innerHTML = all.map((c) => `<option value="${esc(c)}">`).join("");
-    $("#exp-list").innerHTML = state.expenses.length
-      ? state.expenses.map((x) => `<div class="li exp"><span class="d">${fmtDate(x.date)}</span><span class="c">${esc(x.category)}</span><span class="d">${esc(x.description || "")}</span><span class="t">${money(x.amount, x.currency)}</span><span class="acts"><button class="icon" data-del="${x.id}" aria-label="Eliminar gasto">✕</button></span></div>`).join("")
-      : `<p class="empty">Aún no hay gastos. Registra lo que gastas en equipo, transporte, etc. para ver tu ganancia real.</p>`;
+    fillExpInvoices();
+    // filtros
+    const months = [...new Set([monthKey(today()), ...state.expenses.map((x) => monthKey(x.date))])].sort().reverse();
+    const mSel = $("#exp-month"), mCur = mSel.value;
+    mSel.innerHTML = `<option value="">Todos los meses</option>` + months.map((k) => `<option value="${k}">${monthName(k)}</option>`).join("");
+    mSel.value = months.includes(mCur) || mCur === "" ? mCur : "";
+    const cSel = $("#exp-cat-f"), cCur = cSel.value;
+    cSel.innerHTML = `<option value="">Todas las categorías</option>` + [...new Set(state.expenses.map((x) => x.category))].sort().map((c) => `<option>${esc(c)}</option>`).join("");
+    cSel.value = cCur;
+    const list = state.expenses.filter((x) => (!mSel.value || monthKey(x.date) === mSel.value) && (!cSel.value || x.category === cSel.value));
+
+    // tarjetas
+    const crcSum = (arr) => arr.filter((x) => x.currency === "CRC").reduce((s, x) => s + x.amount, 0);
+    const thisM = state.expenses.filter((x) => monthKey(x.date) === monthKey(today()));
+    const prevKey = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.toLocaleDateString("en-CA").slice(0, 7); })();
+    const prevM = crcSum(state.expenses.filter((x) => monthKey(x.date) === prevKey));
+    const yearE = state.expenses.filter((x) => x.date.startsWith(today().slice(0, 4)));
+    const fixed = crcSum(state.expenses.filter((x) => x.recurring && monthKey(x.date) === monthKey(today())));
+    const linked = crcSum(yearE.filter((x) => x.invoice_id));
+    const diff = crcSum(thisM) - prevM;
+    $("#exp-cards").innerHTML = [
+      ["hl", "Este mes", money(crcSum(thisM)), prevM ? `${diff >= 0 ? "▲" : "▼"} ${money(Math.abs(diff))} vs mes pasado` : `${thisM.length} gasto${thisM.length === 1 ? "" : "s"}`],
+      ["", "Este año", money(crcSum(yearE)), `${yearE.length} registro${yearE.length === 1 ? "" : "s"}`],
+      ["", "Gastos fijos del mes", money(fixed), "Se repiten cada mes"],
+      ["", "Ligados a trabajos", money(linked), "Este año"],
+    ].map(([c, k, v, sm]) => `<div class="card ${c}"><span class="mono">${k}</span><b>${v}</b><small>${sm}</small></div>`).join("");
+
+    // gastos fijos pendientes de este mes
+    const cur = monthKey(today());
+    const templates = {};
+    state.expenses.filter((x) => x.recurring).forEach((x) => { const k = x.category + "|" + x.description; if (!templates[k] || templates[k].date < x.date) templates[k] = x; });
+    const pending = Object.values(templates).filter((t) => monthKey(t.date) < cur && !state.expenses.some((x) => x.recurring && monthKey(x.date) === cur && x.category === t.category && x.description === t.description));
+    $("#recur").hidden = !pending.length;
+    $("#recur").innerHTML = pending.length ? `<p>🔁 Tienes <b>${pending.length}</b> gasto${pending.length === 1 ? "" : "s"} fijo${pending.length === 1 ? "" : "s"} sin registrar este mes: ${pending.map((t) => esc(t.description || t.category)).join(", ")}.</p><button class="btn primary small" type="button" id="recur-add">Agregarlos (${money(crcSum(pending))})</button>` : "";
+    const ra = $("#recur-add");
+    ra && ra.addEventListener("click", async () => {
+      ra.disabled = true;
+      try {
+        for (const t of pending) {
+          const day = t.date.slice(8, 10), last = new Date(+cur.slice(0, 4), +cur.slice(5, 7), 0).getDate();
+          const row = await api("expenses", { method: "POST", body: { ...t, date: `${cur}-${String(Math.min(+day, last)).padStart(2, "0")}`, invoice_id: "", recurring: true } });
+          state.expenses.push(row);
+        }
+        state.expenses.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+        toast("Gastos fijos agregados"); fillYears(); renderAll();
+      } catch (err) { if (err.message !== "auth") toast(err.message); ra.disabled = false; }
+    });
+
+    // lista agrupada por mes
+    if (!list.length) {
+      $("#exp-list").innerHTML = `<p class="empty">${state.expenses.length ? "No hay gastos con ese filtro." : "Aún no hay gastos. Registra gasolina, equipo, suscripciones… para ver tu ganancia real."}</p>`;
+      return;
+    }
+    let html = "", lastM = "";
+    for (const x of list) {
+      const m = monthKey(x.date);
+      if (m !== lastM) { lastM = m; html += `<div class="exp-month"><span>${monthName(m)}</span><span>${money(crcSum(list.filter((y) => monthKey(y.date) === m)))}</span></div>`; }
+      const subs = [x.method, x.recurring ? "🔁 Mensual" : "", x.invoice_id ? `Trabajo: <b>${esc(invLabel(x.invoice_id) || "factura borrada")}</b>` : ""].filter(Boolean);
+      html += `<div class="li exp click${editingExp === x.id ? " editing" : ""}" data-id="${x.id}"><span class="d">${fmtDate(x.date)}</span><span class="cl"><span class="c">${esc(x.category)}</span>${subs.length ? `<span class="sub">${subs.join(" · ")}</span>` : ""}</span><span class="d">${esc(x.description || "")}</span><span class="t">${money(x.amount, x.currency)}</span><span class="acts"><button class="icon" data-del="${x.id}" aria-label="Eliminar gasto">✕</button></span></div>`;
+    }
+    $("#exp-list").innerHTML = html;
   }
   $("#exp-list").addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-del]"); if (!b || !confirm("¿Eliminar este gasto?")) return;
-    try { await api("expenses/" + b.dataset.del, { method: "DELETE" }); state.expenses = state.expenses.filter((x) => x.id != b.dataset.del); renderAll(); toast("Gasto eliminado"); }
-    catch (err) { if (err.message !== "auth") toast(err.message); }
+    const b = e.target.closest("[data-del]");
+    if (b) {
+      if (!confirm("¿Eliminar este gasto?")) return;
+      try { await api("expenses/" + b.dataset.del, { method: "DELETE" }); state.expenses = state.expenses.filter((x) => x.id != b.dataset.del); if (editingExp == b.dataset.del) resetExpForm(); renderAll(); toast("Gasto eliminado"); }
+      catch (err) { if (err.message !== "auth") toast(err.message); }
+      return;
+    }
+    const row = e.target.closest(".li.exp"); if (!row) return;
+    const x = state.expenses.find((y) => y.id == row.dataset.id); if (!x) return;
+    editingExp = x.id;
+    for (const k of ["date", "category", "description", "amount", "currency", "method"]) EF[k].value = x[k] ?? "";
+    fillExpInvoices(); EF.invoice_id.value = x.invoice_id || ""; EF.recurring.checked = !!x.recurring;
+    $("#exp-mode").textContent = "Editando gasto"; $("#exp-save").textContent = "Guardar cambios"; $("#exp-cancel").hidden = false;
+    $$("#exp-list .li.exp").forEach((r) => r.classList.toggle("editing", r === row));
+    EF.scrollIntoView({ behavior: "smooth", block: "center" }); EF.amount.focus();
   });
 
   /* ---------- AJUSTES ---------- */
@@ -394,7 +498,7 @@
   const csv = (rows) => "\ufeff" + rows.map((r) => r.map((c) => { const s = String(c ?? ""); return /[",;\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : s; }).join(",")).join("\n");
   const download = (name, text) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   $("#exp-inv").addEventListener("click", () => download(`facturas-${today()}.csv`, csv([["Número", "Cliente", "Tipos de trabajo", "Cédula", "Fecha", "Vence", "Moneda", "Subtotal", "Descuento", "IVA %", "IVA", "Total", "Estado", "Pagada el"], ...state.invoices.map((i) => [i.number, i.client, typesOf(i).join(" + "), i.client_tax_id, i.issue_date, i.due_date, i.currency, i.subtotal, i.discount, i.tax_rate, i.tax, i.total, effStatus(i), i.paid_date])])));
-  $("#exp-exp").addEventListener("click", () => download(`gastos-${today()}.csv`, csv([["Fecha", "Categoría", "Descripción", "Monto", "Moneda"], ...state.expenses.map((x) => [x.date, x.category, x.description, x.amount, x.currency])])));
+  $("#exp-exp").addEventListener("click", () => download(`gastos-${today()}.csv`, csv([["Fecha", "Categoría", "Descripción", "Monto", "Moneda", "Método de pago", "Mensual", "Trabajo"], ...state.expenses.map((x) => [x.date, x.category, x.description, x.amount, x.currency, x.method, x.recurring ? "Sí" : "", invLabel(x.invoice_id)])])));
 
   boot();
 })();

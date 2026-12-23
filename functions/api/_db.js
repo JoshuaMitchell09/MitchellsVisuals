@@ -19,6 +19,13 @@ export async function ensureSchema(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT NOT NULL, win INTEGER NOT NULL, fails INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (ip, win))`),
   ]);
+  // columnas nuevas de gastos (se agregan solas si la tabla ya existía)
+  const cols = (await db.prepare("PRAGMA table_info(expenses)").all()).results.map((c) => c.name);
+  const add = [];
+  if (!cols.includes("invoice_id")) add.push(db.prepare("ALTER TABLE expenses ADD COLUMN invoice_id INTEGER"));
+  if (!cols.includes("method")) add.push(db.prepare("ALTER TABLE expenses ADD COLUMN method TEXT NOT NULL DEFAULT ''"));
+  if (!cols.includes("recurring")) add.push(db.prepare("ALTER TABLE expenses ADD COLUMN recurring INTEGER NOT NULL DEFAULT 0"));
+  if (add.length) await db.batch(add);
   ready = true;
 }
 
@@ -32,6 +39,7 @@ export async function readJson(request) {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUSES = ["borrador", "enviada", "pagada", "anulada"];
 const CURRENCIES = ["CRC", "USD"];
+export const METHODS = ["SINPE Móvil", "Efectivo", "Tarjeta", "Transferencia", "Otro"];
 export const TYPES = ["Fotografía", "Video", "Contenido para redes", "Edición", "Diseño / imágenes", "Cobertura de evento", "Otro"];
 const str = (v, max = 300) => (v == null ? "" : String(v).trim().slice(0, max));
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
@@ -90,7 +98,11 @@ export function cleanExpense(b) {
   const amount = num(b.amount);
   if (!(amount > 0)) errors.push("El monto debe ser mayor a 0.");
   const currency = CURRENCIES.includes(b.currency) ? b.currency : "CRC";
-  return { errors, value: { date, category, description: str(b.description, 300), amount: round2(amount), currency } };
+  const inv = Number(b.invoice_id);
+  const invoice_id = Number.isInteger(inv) && inv > 0 ? inv : null;
+  const method = METHODS.includes(b.method) ? b.method : "";
+  const recurring = b.recurring === true || b.recurring === 1 || b.recurring === "1" || b.recurring === "on" ? 1 : 0;
+  return { errors, value: { date, category, description: str(b.description, 300), amount: round2(amount), currency, invoice_id, method, recurring } };
 }
 
 export const parseInvoice = (r) => r && { ...r, items: JSON.parse(r.items || "[]") };

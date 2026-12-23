@@ -40,3 +40,18 @@ assets/audio/   musica.mp3 (reemplázalo para cambiar la canción)
 config.js       ← tu contenido
 assets/         logo, fotos, audio y librerías (GSAP)
 ```
+
+## Perfil: facturas y contabilidad (`/perfil`)
+Zona privada para crear facturas (proforma), registrar gastos y ver el resumen del año.
+Los datos se guardan en una base de datos de Cloudflare (D1), **no** en este repositorio público.
+
+Configuración en Cloudflare (una sola vez):
+1. **Base de datos:** Workers & Pages → D1 → *Create database* → nombre `mitchellsvisuals`.
+2. **Conectarla al sitio:** tu proyecto de Pages → *Settings* → *Bindings* → *Add* → *D1 database* →
+   nombre de variable **`DB`** → elige `mitchellsvisuals`.
+3. **Código de acceso:** *Settings* → *Variables and Secrets* → *Add* → tipo **Secret** →
+   nombre **`ADMIN_CODE`** → tu código (mínimo 8 caracteres).
+4. Vuelve a publicar (*Deployments* → *Retry deployment*) y entra a `tu-sitio/perfil`.
+
+Las tablas se crean solas la primera vez. Para cambiar el código, cambia `ADMIN_CODE` y vuelve a publicar
+(eso también cierra todas las sesiones abiertas).

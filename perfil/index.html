@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Perfil — Mitchell Visuals</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#0b0b0c" />
+  <link rel="icon" type="image/png" href="../assets/mark.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Oswald:wght@300;400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="perfil.css" />
+</head>
+<body>
+  <!-- ================= INICIO DE SESIÓN ================= -->
+  <main class="login" id="login" hidden>
+    <a href="../" class="back mono">← Volver al sitio</a>
+    <form class="login-card" id="login-form" autocomplete="off">
+      <img src="../assets/goat-dt-face.webp" alt="" class="login-goat" />
+      <p class="mono k">Mitchell Visuals</p>
+      <h1>Perfil</h1>
+      <p class="muted">Facturas y contabilidad. Ingresa tu código de acceso.</p>
+      <label class="sr" for="code">Código de acceso</label>
+      <input id="code" name="code" type="password" placeholder="Código de acceso" autocomplete="current-password" required />
+      <button type="submit" class="btn primary">Entrar <span>→</span></button>
+      <p class="err mono" id="login-err" role="alert"></p>
+    </form>
+  </main>
+
+  <!-- ================= APLICACIÓN ================= -->
+  <div class="app" id="app" hidden>
+    <header class="top">
+      <a href="../" class="brand"><img src="../assets/mark.png" alt="" /><span>Perfil</span></a>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="resumen" aria-selected="true">Resumen</button>
+        <button role="tab" data-tab="facturas">Facturas</button>
+        <button role="tab" data-tab="gastos">Gastos</button>
+        <button role="tab" data-tab="ajustes">Ajustes</button>
+      </nav>
+      <button class="btn ghost small" id="logout" type="button">Salir</button>
+    </header>
+
+    <!-- RESUMEN -->
+    <section class="view" data-view="resumen">
+      <div class="view-head">
+        <div><p class="mono k">Contabilidad</p><h2>Resumen <span id="year-label"></span></h2></div>
+        <div class="row">
+          <select id="year" aria-label="Año"></select>
+          <button class="btn primary" data-new-invoice type="button">Nueva factura <span>+</span></button>
+        </div>
+      </div>
+      <div class="cards" id="cards"></div>
+      <div class="panel">
+        <div class="panel-head"><h3>Ingresos vs gastos por mes</h3><span class="legend mono"><i class="in"></i>Cobrado <i class="out"></i>Gastos</span></div>
+        <div class="chart" id="chart"></div>
+        <p class="note mono" id="usd-note"></p>
+      </div>
+      <div class="split">
+        <div class="panel"><div class="panel-head"><h3>Por cobrar</h3></div><div id="pending"></div></div>
+        <div class="panel"><div class="panel-head"><h3>Gastos por categoría</h3></div><div id="cats"></div></div>
+      </div>
+    </section>
+
+    <!-- FACTURAS -->
+    <section class="view" data-view="facturas" hidden>
+      <div class="view-head">
+        <div><p class="mono k">Facturación</p><h2>Facturas</h2></div>
+        <div class="row">
+          <input type="search" id="inv-search" placeholder="Buscar cliente o número" />
+          <button class="btn primary" data-new-invoice type="button">Nueva factura <span>+</span></button>
+        </div>
+      </div>
+      <div class="chips" id="inv-filter">
+        <button data-f="" aria-pressed="true">Todas</button><button data-f="borrador">Borrador</button>
+        <button data-f="enviada">Enviada</button><button data-f="vencida">Vencida</button>
+        <button data-f="pagada">Pagada</button><button data-f="anulada">Anulada</button>
+      </div>
+      <div class="list" id="inv-list"></div>
+    </section>
+
+    <!-- GASTOS -->
+    <section class="view" data-view="gastos" hidden>
+      <div class="view-head"><div><p class="mono k">Contabilidad</p><h2>Gastos</h2></div></div>
+      <form class="panel exp-form" id="exp-form">
+        <label>Fecha<input name="date" type="date" required /></label>
+        <label>Categoría<input name="category" list="exp-cats" required placeholder="Equipo, transporte…" /></label>
+        <label class="wide">Descripción<input name="description" placeholder="Opcional" /></label>
+        <label>Monto<input name="amount" type="number" min="0" step="0.01" inputmode="decimal" required /></label>
+        <label>Moneda<select name="currency"><option>CRC</option><option>USD</option></select></label>
+        <button class="btn primary" type="submit">Agregar gasto</button>
+        <datalist id="exp-cats"></datalist>
+      </form>
+      <div class="list" id="exp-list"></div>
+    </section>
+
+    <!-- AJUSTES -->
+    <section class="view" data-view="ajustes" hidden>
+      <div class="view-head"><div><p class="mono k">Configuración</p><h2>Ajustes</h2></div></div>
+      <form class="panel settings" id="settings-form">
+        <h3>Datos que salen en tus facturas</h3>
+        <label>Nombre comercial<input name="business_name" placeholder="Mitchell Visuals" /></label>
+        <label>Tu nombre<input name="owner_name" /></label>
+        <label>Cédula<input name="tax_id" /></label>
+        <label>Teléfono<input name="phone" /></label>
+        <label>Correo<input name="email" type="email" /></label>
+        <label>Dirección<input name="address" /></label>
+        <label class="wide">Datos de pago (SINPE, cuenta IBAN…)<textarea name="payment_info" rows="2"></textarea></label>
+        <label class="wide">Nota al pie de las facturas<textarea name="invoice_note" rows="2" placeholder="Gracias por tu confianza."></textarea></label>
+        <button class="btn primary" type="submit">Guardar</button>
+        <p class="ok mono" id="settings-ok"></p>
+      </form>
+      <div class="panel">
+        <h3>Exportar</h3>
+        <p class="muted">Descarga tus datos para tu contador o como respaldo (abre en Excel).</p>
+        <div class="row"><button class="btn ghost" id="exp-inv" type="button">Facturas (.csv)</button><button class="btn ghost" id="exp-exp" type="button">Gastos (.csv)</button></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= EDITOR DE FACTURA ================= -->
+  <dialog class="editor" id="editor">
+    <form id="inv-form" method="dialog" novalidate>
+      <div class="ed-head">
+        <div><p class="mono k" id="ed-number">Nueva factura</p><h3>Factura</h3></div>
+        <button class="x" type="button" data-close aria-label="Cerrar">✕</button>
+      </div>
+      <div class="grid">
+        <label class="wide">Cliente<input name="client" required list="client-list" placeholder="Nombre o empresa" /></label>
+        <label>Cédula / jurídica<input name="client_tax_id" /></label>
+        <label>Teléfono (WhatsApp)<input name="client_phone" inputmode="tel" placeholder="8888-8888" /></label>
+        <label class="wide">Correo<input name="client_email" type="email" /></label>
+        <label>Fecha<input name="issue_date" type="date" required /></label>
+        <label>Vence<input name="due_date" type="date" /></label>
+        <label>Moneda<select name="currency"><option value="CRC">Colones (₡)</option><option value="USD">Dólares ($)</option></select></label>
+        <label>Estado<select name="status"><option value="borrador">Borrador</option><option value="enviada">Enviada</option><option value="pagada">Pagada</option><option value="anulada">Anulada</option></select></label>
+      </div>
+      <datalist id="client-list"></datalist>
+      <div class="items">
+        <div class="it-head mono"><span>Descripción</span><span>Cant.</span><span>Precio</span><span>Total</span><span></span></div>
+        <div id="items"></div>
+        <button class="btn ghost small" type="button" id="add-item">+ Agregar línea</button>
+      </div>
+      <div class="ed-foot">
+        <label class="wide">Notas<textarea name="notes" rows="2" placeholder="Condiciones, detalles de la sesión…"></textarea></label>
+        <div class="totals">
+          <label>Descuento<input name="discount" type="number" min="0" step="0.01" value="0" /></label>
+          <label>IVA<select name="tax_rate"><option value="13">13 %</option><option value="4">4 %</option><option value="2">2 %</option><option value="1">1 %</option><option value="0">Sin IVA</option></select></label>
+          <dl id="ed-totals"></dl>
+        </div>
+      </div>
+      <p class="err mono" id="ed-err" role="alert"></p>
+      <div class="ed-actions">
+        <button class="btn danger small" type="button" id="ed-delete">Eliminar</button>
+        <span class="grow"></span>
+        <button class="btn ghost" type="button" id="ed-print">PDF / Imprimir</button>
+        <button class="btn ghost" type="button" id="ed-wa">WhatsApp</button>
+        <button class="btn primary" type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Vista para imprimir / guardar como PDF -->
+  <article class="print" id="print" aria-hidden="true"></article>
+  <div class="toast mono" id="toast" role="status"></div>
+
+  <script src="perfil.js"></script>
+</body>
+</html>

@@ -292,3 +292,4 @@ body.menu-open .menu-links a:nth-child(6) { transition-delay: .2s; } body.menu-o
   .q-actions { justify-content: center; }
   .f-bl { flex-direction: column; gap: 8px; }
 }
+.menu-links a.menu-profile { font-size: clamp(1.6rem, 4vw, 2.6rem); color: #8a8a90; margin-top: 10px; }

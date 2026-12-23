@@ -1,0 +1,285 @@
+/* =========================================================
+   PERFIL — facturas y contabilidad de Mitchell Visuals
+   Los datos viven en Cloudflare D1, detrás de /api (con código).
+   ========================================================= */
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const esc = (t = "") => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const today = () => new Date().toLocaleDateString("en-CA");
+  const addDays = (d, n) => { const x = new Date(d + "T12:00"); x.setDate(x.getDate() + n); return x.toLocaleDateString("en-CA"); };
+  const fmtDate = (d) => (d ? new Date(d + "T12:00").toLocaleDateString("es-CR", { day: "numeric", month: "short", year: "numeric" }) : "—");
+  const money = (n, cur = "CRC") => new Intl.NumberFormat("es-CR", { style: "currency", currency: cur, maximumFractionDigits: cur === "CRC" ? 0 : 2 }).format(n || 0);
+  const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
+  const CATS = ["Equipo", "Lentes y accesorios", "Transporte", "Combustible", "Software y suscripciones", "Publicidad", "Comida", "Internet y teléfono", "Impresiones", "Impuestos", "Otros"];
+
+  const state = { invoices: [], expenses: [], settings: {}, filter: "", editing: null };
+
+  /* ---------- API ---------- */
+  async function api(path, opts = {}) {
+    const res = await fetch("/api/" + path, { credentials: "same-origin", headers: { "Content-Type": "application/json" }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    let data = null; try { data = await res.json(); } catch {}
+    if (res.status === 401 && path !== "login") { showLogin(); throw new Error("auth"); }
+    if (!res.ok) throw Object.assign(new Error((data && (data.error && data.message ? data.message : data.error)) || "Error " + res.status), { status: res.status, data });
+    return data;
+  }
+  const toast = (t) => { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2400); };
+
+  /* ---------- inicio de sesión ---------- */
+  function showLogin(msg = "") { $("#app").hidden = true; $("#login").hidden = false; $("#login-err").textContent = msg; setTimeout(() => $("#code").focus(), 50); }
+  $("#login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true; $("#login-err").textContent = "";
+    try { await api("login", { method: "POST", body: { code: $("#code").value } }); $("#code").value = ""; await boot(); }
+    catch (err) { $("#login-err").textContent = err.message === "auth" ? "" : err.message; $("#code").select(); }
+    finally { btn.disabled = false; }
+  });
+  $("#logout").addEventListener("click", async () => { try { await api("logout", { method: "POST" }); } catch {} showLogin("Sesión cerrada."); });
+
+  async function boot() {
+    try { await api("me"); }
+    catch (e) { if (e.message !== "auth") showLogin(e.status === 503 ? e.message : "No se pudo conectar. " + e.message); return; }
+    $("#login").hidden = true; $("#app").hidden = false;
+    const [inv, exp, set] = await Promise.all([api("invoices"), api("expenses"), api("settings")]);
+    state.invoices = inv; state.expenses = exp; state.settings = set;
+    fillYears(); fillSettings(); renderAll();
+  }
+
+  /* ---------- pestañas ---------- */
+  function go(tab) {
+    $$(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+    $$(".view").forEach((v) => (v.hidden = v.dataset.view !== tab));
+    history.replaceState(null, "", "#" + tab); scrollTo(0, 0);
+  }
+  $$(".tabs button").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
+  if (["facturas", "gastos", "ajustes"].includes(location.hash.slice(1))) go(location.hash.slice(1));
+
+  /* ---------- estado efectivo (vencida se calcula) ---------- */
+  const effStatus = (i) => (i.status === "enviada" && i.due_date && i.due_date < today() ? "vencida" : i.status);
+  const pill = (s) => `<span class="pill ${s}">${s}</span>`;
+
+  function renderAll() { renderSummary(); renderInvoices(); renderExpenses(); fillClients(); }
+
+  /* ---------- RESUMEN ---------- */
+  function fillYears() {
+    const ys = new Set([new Date().getFullYear()]);
+    state.invoices.forEach((i) => ys.add(+i.issue_date.slice(0, 4)));
+    state.expenses.forEach((x) => ys.add(+x.date.slice(0, 4)));
+    const sel = $("#year"), cur = sel.value || String(new Date().getFullYear());
+    sel.innerHTML = [...ys].sort((a, b) => b - a).map((y) => `<option>${y}</option>`).join("");
+    sel.value = cur;
+  }
+  $("#year").addEventListener("change", renderSummary);
+
+  function renderSummary() {
+    const y = $("#year").value; $("#year-label").textContent = y;
+    const inY = (d) => d && d.startsWith(y);
+    const crc = (c) => c === "CRC";
+    const paid = state.invoices.filter((i) => i.status === "pagada" && inY(i.paid_date || i.issue_date));
+    const cobrado = paid.filter((i) => crc(i.currency)).reduce((s, i) => s + i.total, 0);
+    const iva = paid.filter((i) => crc(i.currency)).reduce((s, i) => s + i.tax, 0);
+    const open = state.invoices.filter((i) => i.status === "enviada");
+    const porCobrar = open.filter((i) => crc(i.currency)).reduce((s, i) => s + i.total, 0);
+    const vencidas = open.filter((i) => effStatus(i) === "vencida").length;
+    const gastosY = state.expenses.filter((x) => inY(x.date));
+    const gastos = gastosY.filter((x) => crc(x.currency)).reduce((s, x) => s + x.amount, 0);
+    const balance = cobrado - iva - gastos;
+    $("#cards").innerHTML = [
+      ["hl", "Cobrado " + y, money(cobrado), `${paid.length} factura${paid.length === 1 ? "" : "s"} pagada${paid.length === 1 ? "" : "s"}`],
+      ["", "Por cobrar", money(porCobrar), vencidas ? `<span class="neg">${vencidas} vencida${vencidas === 1 ? "" : "s"}</span>` : `${open.length} enviada${open.length === 1 ? "" : "s"}`],
+      ["", "Gastos " + y, money(gastos), `${gastosY.length} registro${gastosY.length === 1 ? "" : "s"}`],
+      ["", "Ganancia neta", `<span class="${balance >= 0 ? "pos" : "neg"}">${money(balance)}</span>`, "Cobrado − IVA − gastos"],
+      ["", "IVA cobrado", money(iva), "Para tu declaración"],
+    ].map(([c, k, v, s]) => `<div class="card ${c}"><span class="mono">${k}</span><b>${v}</b><small>${s}</small></div>`).join("");
+
+    // gráfico mensual (colones)
+    const inM = Array(12).fill(0), outM = Array(12).fill(0);
+    paid.filter((i) => crc(i.currency)).forEach((i) => (inM[+(i.paid_date || i.issue_date).slice(5, 7) - 1] += i.total));
+    gastosY.filter((x) => crc(x.currency)).forEach((x) => (outM[+x.date.slice(5, 7) - 1] += x.amount));
+    const max = Math.max(1, ...inM, ...outM);
+    $("#chart").innerHTML = MONTHS.map((m, k) => `<div class="mcol" title="${m}: cobrado ${money(inM[k])} · gastos ${money(outM[k])}"><div class="bars"><i class="bar in" style="height:${(inM[k] / max) * 100}%"></i><i class="bar out" style="height:${(outM[k] / max) * 100}%"></i></div><span>${m}</span></div>`).join("");
+    const usdIn = paid.filter((i) => !crc(i.currency)).reduce((s, i) => s + i.total, 0);
+    const usdOut = gastosY.filter((x) => !crc(x.currency)).reduce((s, x) => s + x.amount, 0);
+    $("#usd-note").textContent = usdIn || usdOut ? `Además en dólares: cobrado ${money(usdIn, "USD")} · gastos ${money(usdOut, "USD")} (no incluidos arriba).` : "Montos en colones.";
+
+    $("#pending").innerHTML = open.length
+      ? open.sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9")).map((i) => `<div class="mini"><span>${pill(effStatus(i))} ${esc(i.client)} <small class="muted">· vence ${fmtDate(i.due_date)}</small></span><span>${money(i.total, i.currency)}</span></div>`).join("")
+      : `<p class="muted">Nada pendiente. 🐐</p>`;
+    const byCat = {};
+    gastosY.filter((x) => crc(x.currency)).forEach((x) => (byCat[x.category] = (byCat[x.category] || 0) + x.amount));
+    const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+    $("#cats").innerHTML = cats.length
+      ? cats.map(([c, v]) => `<div class="mini" style="flex-direction:column;gap:0"><div style="display:flex;justify-content:space-between"><span>${esc(c)}</span><span>${money(v)}</span></div><div class="cat-bar" style="width:${(v / cats[0][1]) * 100}%"></div></div>`).join("")
+      : `<p class="muted">Sin gastos registrados en ${y}.</p>`;
+  }
+
+  /* ---------- FACTURAS ---------- */
+  $$("#inv-filter button").forEach((b) => b.addEventListener("click", () => {
+    state.filter = b.dataset.f; $$("#inv-filter button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); renderInvoices();
+  }));
+  $("#inv-search").addEventListener("input", renderInvoices);
+
+  function renderInvoices() {
+    const q = $("#inv-search").value.trim().toLowerCase();
+    const rows = state.invoices.filter((i) => (!state.filter || effStatus(i) === state.filter) && (!q || i.client.toLowerCase().includes(q) || i.number.toLowerCase().includes(q)));
+    $("#inv-list").innerHTML = rows.length
+      ? rows.map((i) => `<div class="li click" data-id="${i.id}">
+          <span class="n">${esc(i.number)}</span><span class="c">${esc(i.client)}</span><span class="d">${fmtDate(i.issue_date)}</span>
+          <span class="t">${money(i.total, i.currency)}</span>${pill(effStatus(i))}
+          <span class="acts">${i.status !== "pagada" && i.status !== "anulada" ? `<button class="icon" data-pay="${i.id}" title="Marcar pagada" aria-label="Marcar pagada">✓</button>` : ""}<button class="icon" data-print="${i.id}" title="PDF / imprimir" aria-label="PDF">⎙</button></span>
+        </div>`).join("")
+      : `<p class="empty">${state.invoices.length ? "No hay facturas con ese filtro." : "Aún no tienes facturas. Crea la primera con “Nueva factura”."}</p>`;
+  }
+  $("#inv-list").addEventListener("click", async (e) => {
+    const pay = e.target.closest("[data-pay]"), pr = e.target.closest("[data-print]"), row = e.target.closest(".li");
+    if (pay) { e.stopPropagation(); const i = state.invoices.find((x) => x.id == pay.dataset.pay); await saveInvoice({ ...i, status: "pagada", paid_date: today() }, i.id); toast("Factura marcada como pagada"); return; }
+    if (pr) { e.stopPropagation(); printInvoice(state.invoices.find((x) => x.id == pr.dataset.print)); return; }
+    if (row) openEditor(state.invoices.find((x) => x.id == row.dataset.id));
+  });
+  $$("[data-new-invoice]").forEach((b) => b.addEventListener("click", () => openEditor(null)));
+
+  function fillClients() {
+    const names = [...new Set(state.invoices.map((i) => i.client))];
+    $("#client-list").innerHTML = names.map((n) => `<option value="${esc(n)}">`).join("");
+  }
+
+  /* ---------- EDITOR ---------- */
+  const dlg = $("#editor"), F = $("#inv-form");
+  function itemRow(it = { description: "", qty: 1, price: "" }) {
+    const d = document.createElement("div"); d.className = "it";
+    d.innerHTML = `<input data-k="description" placeholder="Ej: Cobertura de partido" value="${esc(it.description)}" />
+      <input data-k="qty" type="number" min="0" step="0.01" value="${esc(it.qty)}" inputmode="decimal" aria-label="Cantidad" />
+      <input data-k="price" type="number" min="0" step="0.01" value="${esc(it.price)}" inputmode="decimal" placeholder="Precio" aria-label="Precio" />
+      <span class="lt"></span><button class="icon" type="button" data-rm aria-label="Quitar línea">✕</button>`;
+    $("#items").appendChild(d);
+  }
+  function readForm() {
+    const d = Object.fromEntries(new FormData(F).entries());
+    d.items = $$("#items .it").map((r) => ({ description: $("[data-k=description]", r).value.trim(), qty: +$("[data-k=qty]", r).value || 0, price: +$("[data-k=price]", r).value || 0 }));
+    d.tax_rate = +d.tax_rate; d.discount = +d.discount || 0;
+    return d;
+  }
+  function calc() {
+    const d = readForm(), cur = d.currency;
+    $$("#items .it").forEach((r, k) => ($(".lt", r).textContent = money(d.items[k].qty * d.items[k].price, cur)));
+    const sub = d.items.reduce((s, it) => s + it.qty * it.price, 0), base = Math.max(0, sub - d.discount), tax = base * d.tax_rate / 100;
+    $("#ed-totals").innerHTML = `<dt>Subtotal</dt><dd>${money(sub, cur)}</dd>${d.discount ? `<dt>Descuento</dt><dd>− ${money(d.discount, cur)}</dd>` : ""}<dt>IVA ${d.tax_rate}%</dt><dd>${money(tax, cur)}</dd><dt class="big">Total</dt><dd class="big">${money(base + tax, cur)}</dd>`;
+  }
+  F.addEventListener("input", calc);
+  $("#add-item").addEventListener("click", () => { itemRow(); calc(); $("#items .it:last-child input").focus(); });
+  $("#items").addEventListener("click", (e) => { if (e.target.closest("[data-rm]")) { e.target.closest(".it").remove(); if (!$("#items .it")) itemRow(); calc(); } });
+  $$("[data-close]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
+
+  function openEditor(inv) {
+    state.editing = inv;
+    F.reset(); $("#items").innerHTML = ""; $("#ed-err").textContent = "";
+    const v = inv || { issue_date: today(), due_date: addDays(today(), 15), currency: "CRC", status: "borrador", tax_rate: 13, discount: 0, items: [] };
+    for (const k of ["client", "client_tax_id", "client_phone", "client_email", "issue_date", "due_date", "currency", "status", "notes", "discount", "tax_rate"]) if (F[k]) F[k].value = v[k] ?? "";
+    (v.items.length ? v.items : [undefined]).forEach((it) => itemRow(it));
+    $("#ed-number").textContent = inv ? inv.number : "Nueva factura";
+    $("#ed-delete").hidden = !inv;
+    calc(); dlg.showModal();
+    if (!inv) F.client.focus();
+  }
+  // al escribir un cliente conocido, completa sus datos
+  F.client.addEventListener("change", () => {
+    const prev = state.invoices.find((i) => i.client === F.client.value);
+    if (prev && !state.editing) for (const k of ["client_tax_id", "client_phone", "client_email"]) if (!F[k].value) F[k].value = prev[k] || "";
+  });
+
+  async function saveInvoice(data, id) {
+    const saved = id ? await api("invoices/" + id, { method: "PUT", body: data }) : await api("invoices", { method: "POST", body: data });
+    const k = state.invoices.findIndex((x) => x.id === saved.id);
+    if (k >= 0) state.invoices[k] = saved; else state.invoices.unshift(saved);
+    state.invoices.sort((a, b) => b.issue_date.localeCompare(a.issue_date) || b.id - a.id);
+    fillYears(); renderAll();
+    return saved;
+  }
+  F.addEventListener("submit", async (e) => {
+    e.preventDefault(); $("#ed-err").textContent = "";
+    try { const s = await saveInvoice(readForm(), state.editing && state.editing.id); dlg.close(); toast(`${s.number} guardada`); }
+    catch (err) { if (err.message !== "auth") $("#ed-err").textContent = err.message; }
+  });
+  $("#ed-delete").addEventListener("click", async () => {
+    const inv = state.editing; if (!inv || !confirm(`¿Eliminar la factura ${inv.number}? Esto no se puede deshacer.\n\nSi ya la enviaste, mejor márcala como "Anulada".`)) return;
+    try { await api("invoices/" + inv.id, { method: "DELETE" }); state.invoices = state.invoices.filter((x) => x.id !== inv.id); dlg.close(); renderAll(); toast("Factura eliminada"); }
+    catch (err) { $("#ed-err").textContent = err.message; }
+  });
+  async function saveIfNeeded() {
+    try { const s = await saveInvoice(readForm(), state.editing && state.editing.id); state.editing = s; $("#ed-number").textContent = s.number; $("#ed-delete").hidden = false; return s; }
+    catch (err) { if (err.message !== "auth") $("#ed-err").textContent = err.message; return null; }
+  }
+  $("#ed-print").addEventListener("click", async () => { const s = await saveIfNeeded(); if (s) printInvoice(s); });
+  $("#ed-wa").addEventListener("click", async () => {
+    const s = await saveIfNeeded(); if (!s) return;
+    let phone = (s.client_phone || "").replace(/\D/g, ""); if (phone.length === 8) phone = "506" + phone;
+    const lines = [`¡Hola ${s.client}! Te comparto la factura *${s.number}* de Mitchell Visuals.`, `Total: *${money(s.total, s.currency)}*`, s.due_date && `Vence: ${fmtDate(s.due_date)}`, state.settings.payment_info && `\nDatos de pago:\n${state.settings.payment_info}`, "\n¡Gracias por tu confianza! 🐐"].filter(Boolean);
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`, "_blank", "noopener");
+    if (s.status === "borrador") { await saveInvoice({ ...s, status: "enviada" }, s.id); toast("Marcada como enviada"); }
+  });
+
+  /* ---------- PDF / imprimir ---------- */
+  function printInvoice(i) {
+    const st = state.settings, cur = i.currency;
+    const brand = st.business_name || "Mitchell Visuals";
+    $("#print").innerHTML = `
+      <div class="p-head">
+        <div class="p-brand" style="display:flex;gap:14px;align-items:center"><img src="../assets/mark.png" alt="" /><div><h1>${esc(brand)}</h1>
+          <p>${[st.owner_name, st.tax_id && "Céd. " + st.tax_id].filter(Boolean).map(esc).join(" · ")}</p>
+          <p>${[st.phone, st.email].filter(Boolean).map(esc).join(" · ")}</p><p>${esc(st.address || "")}</p></div></div>
+        <div class="p-meta"><h2>Factura ${esc(i.number)}</h2><span class="p-tag">Proforma · Comprobante interno</span>
+          <p>Emitida: ${fmtDate(i.issue_date)}</p>${i.due_date ? `<p>Vence: ${fmtDate(i.due_date)}</p>` : ""}<p>Estado: ${esc(effStatus(i))}${i.paid_date ? " (" + fmtDate(i.paid_date) + ")" : ""}</p></div>
+      </div>
+      <div class="p-to"><div><h4>Cliente</h4><p><b>${esc(i.client)}</b></p>${i.client_tax_id ? `<p>Céd. ${esc(i.client_tax_id)}</p>` : ""}<p>${[i.client_phone, i.client_email].filter(Boolean).map(esc).join(" · ")}</p></div>
+        ${st.payment_info ? `<div><h4>Datos de pago</h4><p style="white-space:pre-line">${esc(st.payment_info)}</p></div>` : ""}</div>
+      <table class="p-items"><thead><tr><th>Descripción</th><th class="r">Cant.</th><th class="r">Precio</th><th class="r">Total</th></tr></thead>
+        <tbody>${i.items.map((it) => `<tr><td>${esc(it.description)}</td><td class="r">${it.qty}</td><td class="r">${money(it.price, cur)}</td><td class="r">${money(it.qty * it.price, cur)}</td></tr>`).join("")}</tbody></table>
+      <div class="p-tot"><span>Subtotal</span><span>${money(i.subtotal, cur)}</span>${i.discount ? `<span>Descuento</span><span>− ${money(i.discount, cur)}</span>` : ""}<span>IVA ${i.tax_rate}%</span><span>${money(i.tax, cur)}</span><span class="big">Total</span><span class="big">${money(i.total, cur)}</span></div>
+      ${i.notes ? `<div class="p-notes"><b>Notas</b>\n${esc(i.notes)}</div>` : ""}
+      ${st.invoice_note ? `<div class="p-notes">${esc(st.invoice_note)}</div>` : ""}
+      <p class="p-legal">Documento proforma para control interno. No sustituye el comprobante electrónico emitido ante el Ministerio de Hacienda de Costa Rica.</p>`;
+    const t = document.title; document.title = `${i.number} — ${i.client}`;
+    setTimeout(() => { window.print(); document.title = t; }, 120);
+  }
+
+  /* ---------- GASTOS ---------- */
+  const EF = $("#exp-form");
+  $("#exp-cats").innerHTML = CATS.map((c) => `<option value="${c}">`).join("");
+  EF.date.value = today();
+  EF.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const row = await api("expenses", { method: "POST", body: Object.fromEntries(new FormData(EF).entries()) });
+      state.expenses.unshift(row); state.expenses.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+      const keepDate = EF.date.value; EF.reset(); EF.date.value = keepDate; EF.category.focus();
+      fillYears(); renderAll(); toast("Gasto agregado");
+    } catch (err) { if (err.message !== "auth") toast(err.message); }
+  });
+  function renderExpenses() {
+    const all = [...new Set([...CATS, ...state.expenses.map((x) => x.category)])];
+    $("#exp-cats").innerHTML = all.map((c) => `<option value="${esc(c)}">`).join("");
+    $("#exp-list").innerHTML = state.expenses.length
+      ? state.expenses.map((x) => `<div class="li exp"><span class="d">${fmtDate(x.date)}</span><span class="c">${esc(x.category)}</span><span class="d">${esc(x.description || "")}</span><span class="t">${money(x.amount, x.currency)}</span><span class="acts"><button class="icon" data-del="${x.id}" aria-label="Eliminar gasto">✕</button></span></div>`).join("")
+      : `<p class="empty">Aún no hay gastos. Registra lo que gastas en equipo, transporte, etc. para ver tu ganancia real.</p>`;
+  }
+  $("#exp-list").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-del]"); if (!b || !confirm("¿Eliminar este gasto?")) return;
+    try { await api("expenses/" + b.dataset.del, { method: "DELETE" }); state.expenses = state.expenses.filter((x) => x.id != b.dataset.del); renderAll(); toast("Gasto eliminado"); }
+    catch (err) { if (err.message !== "auth") toast(err.message); }
+  });
+
+  /* ---------- AJUSTES ---------- */
+  const SF = $("#settings-form");
+  function fillSettings() { for (const [k, v] of Object.entries(state.settings)) if (SF[k]) SF[k].value = v; }
+  SF.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try { state.settings = await api("settings", { method: "PUT", body: Object.fromEntries(new FormData(SF).entries()) }); $("#settings-ok").textContent = "Guardado ✓"; setTimeout(() => ($("#settings-ok").textContent = ""), 2500); }
+    catch (err) { if (err.message !== "auth") $("#settings-ok").textContent = err.message; }
+  });
+  const csv = (rows) => "\ufeff" + rows.map((r) => r.map((c) => { const s = String(c ?? ""); return /[",;\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : s; }).join(",")).join("\n");
+  const download = (name, text) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  $("#exp-inv").addEventListener("click", () => download(`facturas-${today()}.csv`, csv([["Número", "Cliente", "Cédula", "Fecha", "Vence", "Moneda", "Subtotal", "Descuento", "IVA %", "IVA", "Total", "Estado", "Pagada el"], ...state.invoices.map((i) => [i.number, i.client, i.client_tax_id, i.issue_date, i.due_date, i.currency, i.subtotal, i.discount, i.tax_rate, i.tax, i.total, effStatus(i), i.paid_date])])));
+  $("#exp-exp").addEventListener("click", () => download(`gastos-${today()}.csv`, csv([["Fecha", "Categoría", "Descripción", "Monto", "Moneda"], ...state.expenses.map((x) => [x.date, x.category, x.description, x.amount, x.currency])])));
+
+  boot();
+})();

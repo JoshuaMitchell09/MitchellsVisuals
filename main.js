@@ -15,9 +15,26 @@
     (S.about.highlights && S.about.highlights.length
       ? `<ul class="highlights">${S.about.highlights.map((h) => { const [k, v] = h.split("|"); return `<li><span class="mono">${esc(k)}</span><b>${esc(v || "")}</b></li>`; }).join("")}</ul>`
       : "");
-  $("#about-photo").innerHTML = img(S.about.photo, "Mitchell", "TU FOTO AQUÍ") +
-    (S.about.photo && S.about.photoHover ? `<img class="alt" src="${esc(S.about.photoHover)}" alt="" loading="lazy" />` : "");
-  $(".about-photo").addEventListener("click", () => $(".about-photo").classList.toggle("swap"));
+  // Fotos de "Sobre mí": carrusel que rota solo; tocar pasa a la siguiente
+  const aboutPics = (S.about.photos || [S.about.photo, S.about.photoHover]).filter(Boolean);
+  if (aboutPics.length) {
+    $("#about-photo").innerHTML = aboutPics.map((src, k) => `<img class="slide${k ? "" : " on"}" src="${esc(src)}" alt="${k ? "" : "Mitchell, fotógrafo de Mitchell Visuals"}" loading="${k ? "lazy" : "eager"}" />`).join("") +
+      (aboutPics.length > 1 ? `<div class="ap-dots">${aboutPics.map((_, k) => `<i class="${k ? "" : "on"}"></i>`).join("")}</div>` : "");
+    let cur = 0, z = 2, auto, seen = false;
+    const slides = $$("#about-photo .slide"), dots = $$("#about-photo .ap-dots i");
+    const go = (n) => {
+      if (slides.length < 2) return;
+      const prev = cur; cur = (n + slides.length) % slides.length;
+      const s = slides[cur]; s.style.zIndex = ++z; s.classList.toggle("on", false); void s.offsetWidth; s.classList.add("on");
+      dots.forEach((d, k) => d.classList.toggle("on", k === cur));
+      setTimeout(() => slides.forEach((x, k) => { if (k !== cur && k !== prev) x.classList.toggle("on", false); }), 50);
+      setTimeout(() => { if (cur !== prev) slides[prev].classList.toggle("on", false); }, 1100);
+    };
+    const start = () => { clearInterval(auto); if (!matchMedia("(prefers-reduced-motion: reduce)").matches) auto = setInterval(() => { if (!document.hidden && seen) go(cur + 1); }, 4200); };
+    new IntersectionObserver(([e]) => (seen = e.isIntersecting)).observe($(".about-photo"));
+    $(".about-photo").addEventListener("click", () => { go(cur + 1); start(); });
+    start();
+  } else $("#about-photo").innerHTML = img("", "Mitchell", "TU FOTO AQUÍ");
   $("#stats").innerHTML = S.about.stats
     .map((s) => `<div class="stat"><b data-count="${s.value}" data-suffix="${esc(s.suffix)}">0${esc(s.suffix)}</b><span>${esc(s.label)}</span></div>`)
     .join("");
@@ -178,7 +195,7 @@
     // la cabeza a veces dice "meeeh" (con sonido si la música está activa)
     let mehN = 0;
     const heroMeh = () => {
-      const visible = scrollY < innerHeight * 0.6 && !document.hidden && !document.body.classList.contains("menu-open");
+      const visible = scrollY < innerHeight * 0.6 && !document.hidden && !document.body.classList.contains("menu-open") && !window.MV_SECRET_RUNNING;
       if (visible) {
         window.SFX && SFX.play(mehN++ % 2 ? "meh-2" : "meh-1");
         const hgEl = $(".hero-goat"); hgEl.classList.add("colorful"); setTimeout(() => hgEl.classList.remove("colorful"), 1700);

@@ -78,10 +78,14 @@ window.SITE = {
   },
 
   about: {
-    // Pon tu foto en assets/img/ y escribe el nombre aquí, ej: "assets/img/mitchell.jpg"
-    photo: "assets/img/mitchell-1.jpg",
-    // Segunda foto que aparece al pasar el mouse / tocar la foto
-    photoHover: "assets/img/mitchell-2.jpg",
+    // Fotos de "Sobre mí": van rotando solas cada pocos segundos (tocar la foto pasa a la siguiente).
+    // La primera es la principal. Pon las fotos en assets/img/ y agrégalas aquí.
+    photos: [
+      "assets/img/mitchell-1.jpg",
+      "assets/img/mitchell-2.jpg",
+      "assets/img/mitchell-3.jpg",
+      "assets/img/mitchell-4.jpg",
+    ],
     tag: "MITCHELL",
     lead: "Soy Mitchell, fotógrafo de Costa Rica enfocado en el deporte, las marcas y las personas.",
     // Cada texto entre comillas es un párrafo

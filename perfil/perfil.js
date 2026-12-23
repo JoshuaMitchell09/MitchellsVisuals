@@ -310,17 +310,68 @@
     const s = await saveIfNeeded(); if (!s) return;
     let phone = (s.client_phone || "").replace(/\D/g, ""); if (phone.length === 8) phone = "506" + phone;
     const lines = [`¡Hola ${s.client}! Te comparto la factura *${s.number}* de Mitchell Visuals.`, `Total: *${money(s.total, s.currency)}*`, s.due_date && `Vence: ${fmtDate(s.due_date)}`, state.settings.payment_info && `\nDatos de pago:\n${state.settings.payment_info}`, "\n¡Gracias por tu confianza! 🐐"].filter(Boolean);
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`, "_blank", "noopener");
+    const msg = lines.join("\n");
+    const btn = $("#ed-wa"), label = btn.textContent; btn.disabled = true; btn.textContent = "Creando PDF…";
+    let file = null;
+    try { file = await invoicePDF(s); } catch (err) { toast(err.message || "No se pudo crear el PDF"); }
+    btn.disabled = false; btn.textContent = label;
+    const canFiles = file && navigator.canShare && navigator.canShare({ files: [file] });
+    if (canFiles) {
+      // Celular: menú de compartir con el PDF adjunto → elegir WhatsApp
+      try { await navigator.clipboard.writeText(msg); } catch (e) {}
+      const share = () => navigator.share({ files: [file], text: msg, title: `Factura ${s.number}` }).catch((e) => { if (e.name !== "AbortError") toast("No se pudo compartir: " + e.message); });
+      try { await navigator.share({ files: [file], text: msg, title: `Factura ${s.number}` }); }
+      catch (e) { if (e.name === "NotAllowedError") sharePrompt(share); else if (e.name !== "AbortError") toast("No se pudo compartir: " + e.message); }
+    } else {
+      // Computadora: descarga el PDF y abre el chat del cliente con el mensaje
+      if (file) { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg + (file ? "\n\n📎 Te adjunto la factura en PDF." : ""))}`, "_blank", "noopener");
+      if (file) toast("PDF descargado: arrástralo al chat de WhatsApp 📎");
+    }
     if (s.status === "borrador") { await saveInvoice({ ...s, status: "enviada" }, s.id); toast("Marcada como enviada"); }
   });
 
+  /* ---------- PDF real (para adjuntar en WhatsApp) ---------- */
+  const loadScript = (src) => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("No se pudo cargar el generador de PDF.")); document.head.appendChild(s); });
+  let pdfLibs;
+  async function invoicePDF(i) {
+    pdfLibs = pdfLibs || Promise.all([loadScript("../assets/vendor/html2canvas.min.js"), loadScript("../assets/vendor/jspdf.umd.min.js")]);
+    await pdfLibs;
+    const stage = document.createElement("div"); stage.className = "pdf-stage"; stage.innerHTML = invoiceHTML(i);
+    document.body.appendChild(stage);
+    try {
+      await waitImgs(stage); if (document.fonts) await document.fonts.ready;
+      const canvas = await window.html2canvas(stage.firstElementChild, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ unit: "mm", format: "letter", compress: true });
+      const W = 215.9, H = 279.4, pageH = Math.round(canvas.width * H / W);
+      for (let y = 0, n = 0; y < canvas.height - 4; y += pageH, n++) {
+        const part = document.createElement("canvas"); part.width = canvas.width; part.height = Math.min(pageH, canvas.height - y);
+        const ctx = part.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, part.width, part.height); ctx.drawImage(canvas, 0, -y);
+        if (n) pdf.addPage();
+        pdf.addImage(part.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, W, part.height * W / canvas.width);
+      }
+      pdf.setProperties({ title: `Factura ${i.number}`, author: state.settings.business_name || "Mitchell Visuals" });
+      const name = `Factura ${i.number} - ${i.client}`.replace(/[\\/:*?"<>|]+/g, "").slice(0, 80) + ".pdf";
+      return new File([pdf.output("blob")], name, { type: "application/pdf" });
+    } finally { stage.parentNode && stage.parentNode.removeChild(stage); }
+  }
+  function sharePrompt(run) {
+    const box = document.createElement("div"); box.className = "share-sheet";
+    box.innerHTML = `<p>📎 El PDF está listo. Toca para enviarlo por WhatsApp.</p><button class="btn primary" type="button">Enviar PDF</button><button class="btn ghost" type="button">Cerrar</button>`;
+    const [send, close] = box.querySelectorAll("button");
+    const done = () => box.parentNode && box.parentNode.removeChild(box);
+    send.addEventListener("click", () => { done(); run(); }); close.addEventListener("click", done);
+    (dlg.open ? dlg : document.body).appendChild(box);
+  }
+
   /* ---------- PDF / imprimir ---------- */
-  function printInvoice(i) {
+  function invoiceHTML(i) {
     const st = state.settings, cur = i.currency;
     const brand = st.business_name || "Mitchell Visuals";
     const status = effStatus(i);
     const stamp = status === "pagada" ? `<div class="iv-stamp">Pagada<small>${fmtDate(i.paid_date)}</small></div>` : status === "anulada" ? `<div class="iv-stamp void">Anulada</div>` : "";
-    $("#print").innerHTML = `
+    return `
       <div class="iv">
         <img class="iv-mark" src="../assets/goat-watermark.png" alt="" aria-hidden="true" />
         <header class="iv-head">
@@ -374,6 +425,10 @@
           <p class="iv-legal">Documento proforma para control interno. No sustituye el comprobante electrónico emitido ante el Ministerio de Hacienda de Costa Rica.</p>
         </footer>
       </div>`;
+  }
+  const waitImgs = (root) => Promise.all([...root.querySelectorAll("img")].map((im) => im.complete ? 0 : new Promise((r) => { im.addEventListener("load", r, { once: true }); im.addEventListener("error", r, { once: true }); })));
+  function printInvoice(i) {
+    $("#print").innerHTML = invoiceHTML(i);
     const t = document.title; document.title = `${i.number} — ${i.client}`;
     const go = () => setTimeout(() => { window.print(); document.title = t; }, 150);
     const imgs = $$("#print img"); let left = imgs.length;

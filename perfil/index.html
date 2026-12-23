@@ -56,6 +56,7 @@
         <div class="chart" id="chart"></div>
         <p class="note mono" id="usd-note"></p>
       </div>
+      <div class="panel"><div class="panel-head"><h3>Ingresos por tipo de trabajo</h3><span class="mono note">Cobrado en el año, sin IVA</span></div><div id="by-type"></div></div>
       <div class="split">
         <div class="panel"><div class="panel-head"><h3>Por cobrar</h3></div><div id="pending"></div></div>
         <div class="panel"><div class="panel-head"><h3>Gastos por categoría</h3></div><div id="cats"></div></div>
@@ -68,6 +69,7 @@
         <div><p class="mono k">Facturación</p><h2>Facturas</h2></div>
         <div class="row">
           <input type="search" id="inv-search" placeholder="Buscar cliente o número" />
+          <select id="inv-type" aria-label="Tipo de trabajo"><option value="">Todo tipo de trabajo</option></select>
           <button class="btn primary" data-new-invoice type="button">Nueva factura <span>+</span></button>
         </div>
       </div>
@@ -110,6 +112,13 @@
         <button class="btn primary" type="submit">Guardar</button>
         <p class="ok mono" id="settings-ok"></p>
       </form>
+      <form class="panel" id="catalog-form">
+        <div class="panel-head"><h3>Mis servicios y precios</h3><span class="mono note">Aparecen al crear una factura</span></div>
+        <div class="cat-head mono"><span>Tipo</span><span>Servicio</span><span>Precio (₡)</span><span></span></div>
+        <div id="catalog"></div>
+        <div class="row"><button class="btn ghost small" type="button" id="cat-add">+ Agregar servicio</button><span class="grow"></span><button class="btn primary" type="submit">Guardar servicios</button></div>
+        <p class="ok mono" id="catalog-ok"></p>
+      </form>
       <div class="panel">
         <h3>Exportar</h3>
         <p class="muted">Descarga tus datos para tu contador o como respaldo (abre en Excel).</p>
@@ -136,10 +145,15 @@
         <label>Estado<select name="status"><option value="borrador">Borrador</option><option value="enviada">Enviada</option><option value="pagada">Pagada</option><option value="anulada">Anulada</option></select></label>
       </div>
       <datalist id="client-list"></datalist>
+      <div class="svc">
+        <p class="mono svc-q">¿Qué trabajo hiciste? Toca un tipo y elige el servicio</p>
+        <div class="svc-types" id="svc-types"></div>
+        <div class="svc-items" id="svc-items" hidden></div>
+      </div>
       <div class="items">
-        <div class="it-head mono"><span>Descripción</span><span>Cant.</span><span>Precio</span><span>Total</span><span></span></div>
+        <div class="it-head mono"><span>Tipo</span><span>Descripción</span><span>Cant.</span><span>Precio</span><span>Total</span><span></span></div>
         <div id="items"></div>
-        <button class="btn ghost small" type="button" id="add-item">+ Agregar línea</button>
+        <button class="btn ghost small" type="button" id="add-item">+ Línea en blanco</button>
       </div>
       <div class="ed-foot">
         <label class="wide">Notas<textarea name="notes" rows="2" placeholder="Condiciones, detalles de la sesión…"></textarea></label>

@@ -32,6 +32,7 @@ export async function readJson(request) {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUSES = ["borrador", "enviada", "pagada", "anulada"];
 const CURRENCIES = ["CRC", "USD"];
+export const TYPES = ["Fotografía", "Video", "Contenido para redes", "Edición", "Diseño / imágenes", "Cobertura de evento", "Otro"];
 const str = (v, max = 300) => (v == null ? "" : String(v).trim().slice(0, max));
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -59,7 +60,8 @@ export function cleanInvoice(b) {
     if (!description && !qty && !price) continue;
     if (!description) { errors.push("Cada línea necesita una descripción."); break; }
     if (!(qty > 0) || !(price >= 0)) { errors.push(`Cantidad o precio inválido en "${description}".`); break; }
-    items.push({ description, qty: round2(qty), price: round2(price) });
+    const type = TYPES.includes(it.type) ? it.type : "Otro";
+    items.push({ description, qty: round2(qty), price: round2(price), type });
   }
   if (!items.length) errors.push("Agrega al menos una línea.");
   const subtotal = round2(items.reduce((s, it) => s + it.qty * it.price, 0));

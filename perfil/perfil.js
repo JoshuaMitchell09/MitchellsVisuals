@@ -11,6 +11,21 @@
   const fmtDate = (d) => (d ? new Date(d + "T12:00").toLocaleDateString("es-CR", { day: "numeric", month: "short", year: "numeric" }) : "—");
   const money = (n, cur = "CRC") => new Intl.NumberFormat("es-CR", { style: "currency", currency: cur, maximumFractionDigits: cur === "CRC" ? 0 : 2 }).format(n || 0);
   const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
+  const TYPES = ["Fotografía", "Video", "Contenido para redes", "Edición", "Diseño / imágenes", "Cobertura de evento", "Otro"];
+  const TCOLOR = { "Fotografía": "#ff4a1c", "Video": "#6aa8ff", "Contenido para redes": "#c77dff", "Edición": "#3ecf8e", "Diseño / imágenes": "#ffc145", "Cobertura de evento": "#ff8a3d", "Otro": "#8b8b91" };
+  const DEFAULT_CATALOG = [
+    ["Fotografía", "Sesión de fotos"], ["Fotografía", "Fotos de producto (por foto)"], ["Fotografía", "Retrato profesional"],
+    ["Cobertura de evento", "Cobertura de partido"], ["Cobertura de evento", "Cobertura de evento"],
+    ["Video", "Reel de 15 a 60 segundos"], ["Video", "Video de evento"], ["Video", "Videoclip"],
+    ["Contenido para redes", "Paquete mensual de contenido"], ["Contenido para redes", "Imágenes para publicar"],
+    ["Edición", "Edición y retoque (por foto)"], ["Edición", "Edición de video"],
+    ["Diseño / imágenes", "Diseño de post o flyer"], ["Diseño / imágenes", "Portada o banner"],
+    ["Otro", "Transporte"], ["Otro", "Entrega express"],
+  ].map(([type, name]) => ({ type, name, price: 0 }));
+  const typeOpts = (sel) => TYPES.map((t) => `<option${t === sel ? " selected" : ""}>${t}</option>`).join("");
+  const tagHtml = (t) => `<span class="tag"><i style="background:${TCOLOR[t] || TCOLOR.Otro}"></i>${esc(t)}</span>`;
+  const typesOf = (inv) => [...new Set((inv.items || []).map((it) => it.type || "Otro"))];
+  const catalog = () => { try { const c = JSON.parse(state.settings.catalog || "null"); return Array.isArray(c) && c.length ? c : DEFAULT_CATALOG; } catch { return DEFAULT_CATALOG; } };
   const CATS = ["Equipo", "Lentes y accesorios", "Transporte", "Combustible", "Software y suscripciones", "Publicidad", "Comida", "Internet y teléfono", "Impresiones", "Impuestos", "Otros"];
 
   const state = { invoices: [], expenses: [], settings: {}, filter: "", editing: null };
@@ -42,7 +57,7 @@
     $("#login").hidden = true; $("#app").hidden = false;
     const [inv, exp, set] = await Promise.all([api("invoices"), api("expenses"), api("settings")]);
     state.invoices = inv; state.expenses = exp; state.settings = set;
-    fillYears(); fillSettings(); renderAll();
+    fillYears(); fillSettings(); fillCatalog(); renderAll();
   }
 
   /* ---------- pestañas ---------- */
@@ -102,6 +117,16 @@
     const usdOut = gastosY.filter((x) => !crc(x.currency)).reduce((s, x) => s + x.amount, 0);
     $("#usd-note").textContent = usdIn || usdOut ? `Además en dólares: cobrado ${money(usdIn, "USD")} · gastos ${money(usdOut, "USD")} (no incluidos arriba).` : "Montos en colones.";
 
+    const byType = {};
+    paid.filter((i) => crc(i.currency)).forEach((i) => {
+      const k = i.subtotal ? Math.max(0, i.subtotal - i.discount) / i.subtotal : 0;
+      i.items.forEach((it) => { const t = it.type || "Otro"; byType[t] = (byType[t] || 0) + it.qty * it.price * k; });
+    });
+    const tsum = Object.values(byType).reduce((s, v) => s + v, 0), tl = Object.entries(byType).sort((a, b) => b[1] - a[1]);
+    $("#by-type").innerHTML = tl.length
+      ? tl.map(([t, v]) => `<div class="bt"><span><i class="bt-dot" style="background:${TCOLOR[t] || TCOLOR.Otro}"></i> ${esc(t)}</span><div class="bt-bar"><span style="width:${(v / tl[0][1]) * 100}%;background:${TCOLOR[t] || TCOLOR.Otro}"></span></div><b>${money(v)}<small>${Math.round((v / tsum) * 100)}%</small></b></div>`).join("")
+      : `<p class="muted">Cuando marques facturas como pagadas, aquí verás cuánto te deja cada tipo de trabajo.</p>`;
+
     $("#pending").innerHTML = open.length
       ? open.sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9")).map((i) => `<div class="mini"><span>${pill(effStatus(i))} ${esc(i.client)} <small class="muted">· vence ${fmtDate(i.due_date)}</small></span><span>${money(i.total, i.currency)}</span></div>`).join("")
       : `<p class="muted">Nada pendiente. 🐐</p>`;
@@ -118,13 +143,16 @@
     state.filter = b.dataset.f; $$("#inv-filter button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); renderInvoices();
   }));
   $("#inv-search").addEventListener("input", renderInvoices);
+  $("#inv-type").innerHTML += TYPES.map((t) => `<option>${t}</option>`).join("");
+  $("#inv-type").addEventListener("change", renderInvoices);
 
   function renderInvoices() {
     const q = $("#inv-search").value.trim().toLowerCase();
-    const rows = state.invoices.filter((i) => (!state.filter || effStatus(i) === state.filter) && (!q || i.client.toLowerCase().includes(q) || i.number.toLowerCase().includes(q)));
+    const ty = $("#inv-type").value;
+    const rows = state.invoices.filter((i) => (!state.filter || effStatus(i) === state.filter) && (!ty || typesOf(i).includes(ty)) && (!q || i.client.toLowerCase().includes(q) || i.number.toLowerCase().includes(q)));
     $("#inv-list").innerHTML = rows.length
       ? rows.map((i) => `<div class="li click" data-id="${i.id}">
-          <span class="n">${esc(i.number)}</span><span class="c">${esc(i.client)}</span><span class="d">${fmtDate(i.issue_date)}</span>
+          <span class="n">${esc(i.number)}</span><span class="cl"><span class="c">${esc(i.client)}</span><span class="tags">${typesOf(i).map(tagHtml).join("")}</span></span><span class="d">${fmtDate(i.issue_date)}</span>
           <span class="t">${money(i.total, i.currency)}</span>${pill(effStatus(i))}
           <span class="acts">${i.status !== "pagada" && i.status !== "anulada" ? `<button class="icon" data-pay="${i.id}" title="Marcar pagada" aria-label="Marcar pagada">✓</button>` : ""}<button class="icon" data-print="${i.id}" title="PDF / imprimir" aria-label="PDF">⎙</button></span>
         </div>`).join("")
@@ -145,9 +173,9 @@
 
   /* ---------- EDITOR ---------- */
   const dlg = $("#editor"), F = $("#inv-form");
-  function itemRow(it = { description: "", qty: 1, price: "" }) {
+  function itemRow(it = { description: "", qty: 1, price: "", type: "Fotografía" }) {
     const d = document.createElement("div"); d.className = "it";
-    d.innerHTML = `<input data-k="description" placeholder="Ej: Cobertura de partido" value="${esc(it.description)}" />
+    d.innerHTML = `<select data-k="type" aria-label="Tipo de trabajo">${typeOpts(it.type || "Otro")}</select><input data-k="description" placeholder="Ej: Cobertura de partido" value="${esc(it.description)}" />
       <input data-k="qty" type="number" min="0" step="0.01" value="${esc(it.qty)}" inputmode="decimal" aria-label="Cantidad" />
       <input data-k="price" type="number" min="0" step="0.01" value="${esc(it.price)}" inputmode="decimal" placeholder="Precio" aria-label="Precio" />
       <span class="lt"></span><button class="icon" type="button" data-rm aria-label="Quitar línea">✕</button>`;
@@ -155,7 +183,7 @@
   }
   function readForm() {
     const d = Object.fromEntries(new FormData(F).entries());
-    d.items = $$("#items .it").map((r) => ({ description: $("[data-k=description]", r).value.trim(), qty: +$("[data-k=qty]", r).value || 0, price: +$("[data-k=price]", r).value || 0 }));
+    d.items = $$("#items .it").map((r) => ({ type: $("[data-k=type]", r).value, description: $("[data-k=description]", r).value.trim(), qty: +$("[data-k=qty]", r).value || 0, price: +$("[data-k=price]", r).value || 0 }));
     d.tax_rate = +d.tax_rate; d.discount = +d.discount || 0;
     return d;
   }
@@ -166,7 +194,30 @@
     $("#ed-totals").innerHTML = `<dt>Subtotal</dt><dd>${money(sub, cur)}</dd>${d.discount ? `<dt>Descuento</dt><dd>− ${money(d.discount, cur)}</dd>` : ""}<dt>IVA ${d.tax_rate}%</dt><dd>${money(tax, cur)}</dd><dt class="big">Total</dt><dd class="big">${money(base + tax, cur)}</dd>`;
   }
   F.addEventListener("input", calc);
-  $("#add-item").addEventListener("click", () => { itemRow(); calc(); $("#items .it:last-child input").focus(); });
+  $("#add-item").addEventListener("click", () => { itemRow({ description: "", qty: 1, price: "", type: svcType || "Otro" }); calc(); $("#items .it:last-child [data-k=description]").focus(); });
+
+  /* Selector rápido: tipo de trabajo → servicios del catálogo */
+  let svcType = "";
+  function renderSvcTypes() {
+    $("#svc-types").innerHTML = TYPES.map((t) => `<button type="button" data-t="${t}" aria-pressed="${t === svcType}"><i style="background:${TCOLOR[t]}"></i>${t}</button>`).join("");
+    const box = $("#svc-items");
+    if (!svcType) { box.hidden = true; return; }
+    const list = catalog().filter((c) => c.type === svcType);
+    box.hidden = false;
+    box.innerHTML = list.map((c, k) => `<button type="button" data-c="${k}">${esc(c.name)}${c.price ? `<small>${money(c.price)}</small>` : ""}</button>`).join("") +
+      `<button type="button" class="free" data-free>+ Otro trabajo de ${esc(svcType.toLowerCase())}</button>`;
+  }
+  $("#svc-types").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; svcType = svcType === b.dataset.t ? "" : b.dataset.t; renderSvcTypes(); });
+  $("#svc-items").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const c = b.dataset.free != null ? { type: svcType, name: "", price: "" } : catalog().filter((x) => x.type === svcType)[+b.dataset.c];
+    // reemplaza la línea vacía inicial si no se ha usado
+    const rows = $$("#items .it"), last = rows[rows.length - 1];
+    if (rows.length === 1 && !$("[data-k=description]", last).value && !$("[data-k=price]", last).value) last.remove();
+    itemRow({ description: c.name, qty: 1, price: c.price || "", type: c.type });
+    calc();
+    const nr = $("#items .it:last-child"); (c.name ? (c.price ? $("[data-k=qty]", nr) : $("[data-k=price]", nr)) : $("[data-k=description]", nr)).focus();
+  });
   $("#items").addEventListener("click", (e) => { if (e.target.closest("[data-rm]")) { e.target.closest(".it").remove(); if (!$("#items .it")) itemRow(); calc(); } });
   $$("[data-close]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
 
@@ -177,6 +228,7 @@
     for (const k of ["client", "client_tax_id", "client_phone", "client_email", "issue_date", "due_date", "currency", "status", "notes", "discount", "tax_rate"]) if (F[k]) F[k].value = v[k] ?? "";
     (v.items.length ? v.items : [undefined]).forEach((it) => itemRow(it));
     $("#ed-number").textContent = inv ? inv.number : "Nueva factura";
+    svcType = ""; renderSvcTypes();
     $("#ed-delete").hidden = !inv;
     calc(); dlg.showModal();
     if (!inv) F.client.focus();
@@ -233,7 +285,7 @@
       <div class="p-to"><div><h4>Cliente</h4><p><b>${esc(i.client)}</b></p>${i.client_tax_id ? `<p>Céd. ${esc(i.client_tax_id)}</p>` : ""}<p>${[i.client_phone, i.client_email].filter(Boolean).map(esc).join(" · ")}</p></div>
         ${st.payment_info ? `<div><h4>Datos de pago</h4><p style="white-space:pre-line">${esc(st.payment_info)}</p></div>` : ""}</div>
       <table class="p-items"><thead><tr><th>Descripción</th><th class="r">Cant.</th><th class="r">Precio</th><th class="r">Total</th></tr></thead>
-        <tbody>${i.items.map((it) => `<tr><td>${esc(it.description)}</td><td class="r">${it.qty}</td><td class="r">${money(it.price, cur)}</td><td class="r">${money(it.qty * it.price, cur)}</td></tr>`).join("")}</tbody></table>
+        <tbody>${i.items.map((it) => `<tr><td>${esc(it.description)}${it.type && it.type !== "Otro" ? `<br><small style="color:#888">${esc(it.type)}</small>` : ""}</td><td class="r">${it.qty}</td><td class="r">${money(it.price, cur)}</td><td class="r">${money(it.qty * it.price, cur)}</td></tr>`).join("")}</tbody></table>
       <div class="p-tot"><span>Subtotal</span><span>${money(i.subtotal, cur)}</span>${i.discount ? `<span>Descuento</span><span>− ${money(i.discount, cur)}</span>` : ""}<span>IVA ${i.tax_rate}%</span><span>${money(i.tax, cur)}</span><span class="big">Total</span><span class="big">${money(i.total, cur)}</span></div>
       ${i.notes ? `<div class="p-notes"><b>Notas</b>\n${esc(i.notes)}</div>` : ""}
       ${st.invoice_note ? `<div class="p-notes">${esc(st.invoice_note)}</div>` : ""}
@@ -270,15 +322,30 @@
 
   /* ---------- AJUSTES ---------- */
   const SF = $("#settings-form");
-  function fillSettings() { for (const [k, v] of Object.entries(state.settings)) if (SF[k]) SF[k].value = v; }
+  function fillSettings() { for (const [k, v] of Object.entries(state.settings)) if (SF[k] && k !== "catalog") SF[k].value = v; }
   SF.addEventListener("submit", async (e) => {
     e.preventDefault();
     try { state.settings = await api("settings", { method: "PUT", body: Object.fromEntries(new FormData(SF).entries()) }); $("#settings-ok").textContent = "Guardado ✓"; setTimeout(() => ($("#settings-ok").textContent = ""), 2500); }
     catch (err) { if (err.message !== "auth") $("#settings-ok").textContent = err.message; }
   });
+  function catRow(c = { type: "Fotografía", name: "", price: "" }) {
+    const d = document.createElement("div"); d.className = "cat-row";
+    d.innerHTML = `<select aria-label="Tipo">${typeOpts(c.type)}</select><input placeholder="Nombre del servicio" value="${esc(c.name)}" /><input type="number" min="0" step="1" inputmode="numeric" placeholder="Precio" value="${c.price || ""}" /><button class="icon" type="button" aria-label="Quitar">✕</button>`;
+    $("#catalog").appendChild(d);
+  }
+  function fillCatalog() { $("#catalog").innerHTML = ""; catalog().forEach(catRow); }
+  $("#cat-add").addEventListener("click", () => { catRow(); $("#catalog .cat-row:last-child input").focus(); });
+  $("#catalog").addEventListener("click", (e) => { if (e.target.closest(".icon")) e.target.closest(".cat-row").remove(); });
+  $("#catalog-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const list = $$("#catalog .cat-row").map((r) => { const [s, n, p] = $$("select, input", r); return { type: s.value, name: n.value.trim(), price: +p.value || 0 }; }).filter((x) => x.name);
+    try { state.settings = await api("settings", { method: "PUT", body: { catalog: list } }); fillCatalog(); $("#catalog-ok").textContent = "Servicios guardados ✓"; setTimeout(() => ($("#catalog-ok").textContent = ""), 2500); }
+    catch (err) { if (err.message !== "auth") $("#catalog-ok").textContent = err.message; }
+  });
+
   const csv = (rows) => "\ufeff" + rows.map((r) => r.map((c) => { const s = String(c ?? ""); return /[",;\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : s; }).join(",")).join("\n");
   const download = (name, text) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
-  $("#exp-inv").addEventListener("click", () => download(`facturas-${today()}.csv`, csv([["Número", "Cliente", "Cédula", "Fecha", "Vence", "Moneda", "Subtotal", "Descuento", "IVA %", "IVA", "Total", "Estado", "Pagada el"], ...state.invoices.map((i) => [i.number, i.client, i.client_tax_id, i.issue_date, i.due_date, i.currency, i.subtotal, i.discount, i.tax_rate, i.tax, i.total, effStatus(i), i.paid_date])])));
+  $("#exp-inv").addEventListener("click", () => download(`facturas-${today()}.csv`, csv([["Número", "Cliente", "Tipos de trabajo", "Cédula", "Fecha", "Vence", "Moneda", "Subtotal", "Descuento", "IVA %", "IVA", "Total", "Estado", "Pagada el"], ...state.invoices.map((i) => [i.number, i.client, typesOf(i).join(" + "), i.client_tax_id, i.issue_date, i.due_date, i.currency, i.subtotal, i.discount, i.tax_rate, i.tax, i.total, effStatus(i), i.paid_date])])));
   $("#exp-exp").addEventListener("click", () => download(`gastos-${today()}.csv`, csv([["Fecha", "Categoría", "Descripción", "Monto", "Moneda"], ...state.expenses.map((x) => [x.date, x.category, x.description, x.amount, x.currency])])));
 
   boot();

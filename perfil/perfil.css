@@ -144,7 +144,8 @@ label { display: flex; flex-direction: column; gap: 6px; font: 500 .62rem var(--
   .iv h4 { font: 500 6.8pt var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #8a8a8a; margin-bottom: 3px; }
 
   /* marca de agua: la cabra de frente, en negro y muy suave */
-  .iv-mark { position: absolute; left: 50%; top: 56%; width: 125mm; height: auto; transform: translate(-50%, -50%); opacity: .09; pointer-events: none; z-index: 0; }
+  .iv-mark { position: absolute; left: 50%; top: 56%; width: 135mm; height: auto; transform: translate(-50%, -50%); opacity: .17; filter: contrast(1.12); pointer-events: none; z-index: 0; }
+  .iv-items td, .iv-tot > div:not(.iv-grand) { background: rgba(255,255,255,.55); }
   .iv > *:not(.iv-mark) { position: relative; z-index: 1; }
 
   /* encabezado negro */

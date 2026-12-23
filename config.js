@@ -27,7 +27,7 @@ window.SITE = {
     },
     // Lista de todo tu equipo (sección "Mi equipo")
     kit: [
-      { cat: "Cámaras", items: ["Sony α7 II", "Sony α7R"] },
+      { cat: "Cámaras", items: ["Sony α7 II", "Sony α7S II"] },
       { cat: "Lentes", items: ["Sigma 100-400 mm", "Sony 16-50 mm"] },
       { cat: "Audio", items: ["Micrófono DJI Mini 2", "Micrófono DJI 3"] },
       { cat: "Estabilización", items: ["Estabilizador para celular"] },

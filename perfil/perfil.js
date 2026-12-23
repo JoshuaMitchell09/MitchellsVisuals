@@ -73,8 +73,8 @@
   $$(".tabs button").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
   if (["facturas", "gastos", "ajustes"].includes(location.hash.slice(1))) go(location.hash.slice(1));
 
-  /* ---------- estado efectivo (vencida se calcula) ---------- */
-  const effStatus = (i) => (i.status === "enviada" && i.due_date && i.due_date < today() ? "vencida" : i.status);
+  /* ---------- estado de la factura (sin fecha de vencimiento) ---------- */
+  const effStatus = (i) => i.status;
   const pill = (s) => `<span class="pill ${s}">${s}</span>`;
 
   function renderAll() { renderSummary(); renderInvoices(); renderExpenses(); fillClients(); }
@@ -124,13 +124,12 @@
     const iva = paid.filter((i) => crc(i.currency)).reduce((s, i) => s + i.tax, 0);
     const open = state.invoices.filter((i) => i.status === "enviada");
     const porCobrar = open.filter((i) => crc(i.currency)).reduce((s, i) => s + i.total, 0);
-    const vencidas = open.filter((i) => effStatus(i) === "vencida").length;
     const gastosY = state.expenses.filter((x) => inY(x.date));
     const gastos = gastosY.filter((x) => crc(x.currency)).reduce((s, x) => s + x.amount, 0);
     const balance = cobrado - iva - gastos;
     $("#cards").innerHTML = [
       ["hl", "Cobrado " + (m ? MONTHS_LONG[+m - 1] : y), money(cobrado), `${paid.length} factura${paid.length === 1 ? "" : "s"} pagada${paid.length === 1 ? "" : "s"}`],
-      ["", "Por cobrar", money(porCobrar), vencidas ? `<span class="neg">${vencidas} vencida${vencidas === 1 ? "" : "s"}</span>` : `${open.length} enviada${open.length === 1 ? "" : "s"}`],
+      ["", "Por cobrar", money(porCobrar), `${open.length} enviada${open.length === 1 ? "" : "s"}`],
       ["", "Gastos " + (m ? MONTHS_LONG[+m - 1] : y), money(gastos), `${gastosY.length} registro${gastosY.length === 1 ? "" : "s"}`],
       ["", "Ganancia neta", `<span class="${balance >= 0 ? "pos" : "neg"}">${money(balance)}</span>`, "Cobrado − IVA − gastos"],
       ["", "IVA cobrado", money(iva), "Para tu declaración"],
@@ -157,7 +156,7 @@
       : `<p class="muted">Cuando marques facturas como pagadas, aquí verás cuánto te deja cada tipo de trabajo.</p>`;
 
     $("#pending").innerHTML = open.length
-      ? open.sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9")).map((i) => `<div class="mini"><span>${pill(effStatus(i))} ${esc(i.client)} <small class="muted">· vence ${fmtDate(i.due_date)}</small></span><span>${money(i.total, i.currency)}</span></div>`).join("")
+      ? open.sort((a, b) => a.issue_date.localeCompare(b.issue_date)).map((i) => `<div class="mini"><span>${pill(effStatus(i))} ${esc(i.client)} <small class="muted">· ${esc(i.number)} · ${fmtDate(i.issue_date)}</small></span><span>${money(i.total, i.currency)}</span></div>`).join("")
       : `<p class="muted">Nada pendiente. 🐐</p>`;
     const byCat = {};
     gastosY.filter((x) => crc(x.currency)).forEach((x) => (byCat[x.category] = (byCat[x.category] || 0) + x.amount));
@@ -267,8 +266,8 @@
   function openEditor(inv) {
     state.editing = inv;
     F.reset(); $("#items").innerHTML = ""; $("#ed-err").textContent = "";
-    const v = inv || { issue_date: today(), due_date: addDays(today(), 15), currency: "CRC", status: "borrador", tax_rate: 13, discount: 0, items: [] };
-    for (const k of ["client", "client_tax_id", "client_phone", "client_email", "issue_date", "due_date", "currency", "status", "notes", "discount", "tax_rate"]) if (F[k]) F[k].value = v[k] ?? "";
+    const v = inv || { issue_date: today(), currency: "CRC", status: "borrador", tax_rate: 13, discount: 0, items: [] };
+    for (const k of ["client", "client_tax_id", "client_phone", "client_email", "issue_date", "currency", "status", "notes", "discount", "tax_rate"]) if (F[k]) F[k].value = v[k] ?? "";
     (v.items.length ? v.items : [undefined]).forEach((it) => itemRow(it));
     $("#ed-number").textContent = inv ? inv.number : "Nueva factura";
     // al abrir una factura existente, quedan marcados los tipos que ya tiene
@@ -307,7 +306,6 @@
   }
   /* Mensaje para el cliente según el estado de la factura
      - pendiente (borrador / enviada): cobro con total, vencimiento y datos de pago
-     - vencida: recordatorio amable de pago
      - pagada: agradecimiento + comprobante, sin datos de pago
      - anulada: aviso de que queda sin efecto */
   function clientMessage(s, mode) {
@@ -329,16 +327,11 @@
       hello, mode === "mail" ? "" : null,
       `Te informo que la factura ${b(s.number)} quedó ${b("anulada")} y no tienes que pagarla.`,
       "Si tienes alguna duda, me escribes con gusto.", ...sign];
-    else if (kind === "vencida") out = [
-      hello, mode === "mail" ? "" : null,
-      `Te escribo para recordarte que la factura ${b(s.number)} venció el ${fmtDate(s.due_date)} y aún está pendiente.`,
-      `Total a pagar: ${b(total)}`, ...pay,
-      "", "Si ya realizaste el pago, por favor envíame el comprobante y no hagas caso a este mensaje. ¡Gracias! 🐐", ...sign];
     else out = [
       hello, mode === "mail" ? "" : null,
       `Te comparto la factura ${b(s.number)} de ${brand}.`,
       `Total a pagar: ${b(total)}`,
-      s.due_date ? `Fecha límite de pago: ${fmtDate(s.due_date)}` : null, ...pay,
+      ...pay,
       "", "Cuando realices el pago, por favor envíame el comprobante. ¡Gracias por tu confianza! 🐐", ...sign];
     return out.filter((x) => x !== null && x !== undefined);
   }
@@ -428,7 +421,7 @@
     const s = await saveIfNeeded(); if (!s) return;
     const st = state.settings, brand = st.business_name || "Mitchell Visuals";
     const kind = effStatus(s);
-    const subject = kind === "pagada" ? `Comprobante de pago — Factura ${s.number} — ${brand}` : kind === "anulada" ? `Factura ${s.number} anulada — ${brand}` : kind === "vencida" ? `Recordatorio de pago — Factura ${s.number} — ${brand}` : `Factura ${s.number} — ${brand}`;
+    const subject = kind === "pagada" ? `Comprobante de pago — Factura ${s.number} — ${brand}` : kind === "anulada" ? `Factura ${s.number} anulada — ${brand}` : `Factura ${s.number} — ${brand}`;
     const body = clientMessage(s, "mail").join("\n");
     const btn = $("#ed-mail"), label = btn.textContent;
     if (state.mail) {
@@ -494,7 +487,6 @@
             ${[i.client_phone, i.client_email].filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join("")}</div>
           <div class="iv-dates">
             <div><h4>Emitida</h4><p>${fmtDate(i.issue_date)}</p></div>
-            ${i.due_date ? `<div><h4>Vence</h4><p>${fmtDate(i.due_date)}</p></div>` : ""}
             <div><h4>Moneda</h4><p>${cur === "CRC" ? "Colones (₡)" : "Dólares ($)"}</p></div>
           </div>
         </section>
@@ -682,7 +674,7 @@
 
   const csv = (rows) => "\ufeff" + rows.map((r) => r.map((c) => { const s = String(c ?? ""); return /[",;\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : s; }).join(",")).join("\n");
   const download = (name, text) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
-  $("#exp-inv").addEventListener("click", () => download(`facturas-${today()}.csv`, csv([["Número", "Cliente", "Tipos de trabajo", "Cédula", "Fecha", "Vence", "Moneda", "Subtotal", "Descuento", "IVA %", "IVA", "Total", "Estado", "Pagada el"], ...state.invoices.map((i) => [i.number, i.client, typesOf(i).join(" + "), i.client_tax_id, i.issue_date, i.due_date, i.currency, i.subtotal, i.discount, i.tax_rate, i.tax, i.total, effStatus(i), i.paid_date])])));
+  $("#exp-inv").addEventListener("click", () => download(`facturas-${today()}.csv`, csv([["Número", "Cliente", "Tipos de trabajo", "Cédula", "Fecha", "Moneda", "Subtotal", "Descuento", "IVA %", "IVA", "Total", "Estado", "Pagada el"], ...state.invoices.map((i) => [i.number, i.client, typesOf(i).join(" + "), i.client_tax_id, i.issue_date, i.currency, i.subtotal, i.discount, i.tax_rate, i.tax, i.total, effStatus(i), i.paid_date])])));
   $("#exp-exp").addEventListener("click", () => download(`gastos-${today()}.csv`, csv([["Fecha", "Categoría", "Descripción", "Monto", "Moneda", "Método de pago", "Mensual", "Trabajo"], ...state.expenses.map((x) => [x.date, x.category, x.description, x.amount, x.currency, x.method, x.recurring ? "Sí" : "", invLabel(x.invoice_id)])])));
 
   boot();

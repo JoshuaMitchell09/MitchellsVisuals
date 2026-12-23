@@ -56,8 +56,7 @@ export function cleanInvoice(b) {
   if (!client) errors.push("Falta el cliente.");
   const issue_date = str(b.issue_date, 10);
   if (!DATE.test(issue_date)) errors.push("Fecha de emisión inválida.");
-  const due_date = str(b.due_date, 10);
-  if (due_date && !DATE.test(due_date)) errors.push("Fecha de vencimiento inválida.");
+  const due_date = null; // sin fecha de vencimiento
   const currency = CURRENCIES.includes(b.currency) ? b.currency : "CRC";
   const status = STATUSES.includes(b.status) ? b.status : "borrador";
   const tax_rate = num(b.tax_rate ?? 0);

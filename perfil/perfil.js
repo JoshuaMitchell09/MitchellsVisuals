@@ -56,7 +56,7 @@
   $("#logout").addEventListener("click", async () => { try { await api("logout", { method: "POST" }); } catch {} showLogin("Sesión cerrada."); });
 
   async function boot() {
-    try { await api("me"); }
+    try { const me = await api("me"); state.mail = !!(me && me.mail); }
     catch (e) { if (e.message !== "auth") showLogin(e.status === 503 ? e.message : "No se pudo conectar. " + e.message); return; }
     $("#login").hidden = true; $("#app").hidden = false;
     const [inv, exp, set] = await Promise.all([api("invoices"), api("expenses"), api("settings")]);
@@ -311,11 +311,14 @@
     let phone = (s.client_phone || "").replace(/\D/g, ""); if (phone.length === 8) phone = "506" + phone;
     const lines = [`¡Hola ${s.client}! Te comparto la factura *${s.number}* de Mitchell Visuals.`, `Total: *${money(s.total, s.currency)}*`, s.due_date && `Vence: ${fmtDate(s.due_date)}`, state.settings.payment_info && `\nDatos de pago:\n${state.settings.payment_info}`, "\n¡Gracias por tu confianza! 🐐"].filter(Boolean);
     const msg = lines.join("\n");
+    const touch = matchMedia("(pointer: coarse)").matches;
+    // en computadora se abre la pestaña de WhatsApp ya (si se espera al PDF, el navegador la bloquea)
+    const waWin = touch ? null : window.open("about:blank", "_blank");
     const btn = $("#ed-wa"), label = btn.textContent; btn.disabled = true; btn.textContent = "Creando PDF…";
     let file = null;
     try { file = await invoicePDF(s); } catch (err) { toast(err.message || "No se pudo crear el PDF"); }
     btn.disabled = false; btn.textContent = label;
-    const canFiles = file && navigator.canShare && navigator.canShare({ files: [file] });
+    const canFiles = touch && file && navigator.canShare && navigator.canShare({ files: [file] });
     if (canFiles) {
       // Celular: menú de compartir con el PDF adjunto → elegir WhatsApp
       try { await navigator.clipboard.writeText(msg); } catch (e) {}
@@ -325,7 +328,8 @@
     } else {
       // Computadora: descarga el PDF y abre el chat del cliente con el mensaje
       if (file) { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg + (file ? "\n\n📎 Te adjunto la factura en PDF." : ""))}`, "_blank", "noopener");
+      const url = `https://api.whatsapp.com/send?${phone ? "phone=" + phone + "&" : ""}text=${encodeURIComponent(msg + (file ? "\n\n📎 Te adjunto la factura en PDF." : ""))}`;
+      if (waWin) { waWin.opener = null; waWin.location.href = url; } else window.open(url, "_blank", "noopener");
       if (file) toast("PDF descargado: arrástralo al chat de WhatsApp 📎");
     }
     if (s.status === "borrador") { await saveInvoice({ ...s, status: "enviada" }, s.id); toast("Marcada como enviada"); }
@@ -374,7 +378,23 @@
     const st = state.settings, brand = st.business_name || "Mitchell Visuals";
     const subject = `Factura ${s.number} — ${brand}`;
     const body = [`Hola ${s.client},`, "", `Te adjunto la factura ${s.number} de ${brand}.`, "", `Total: ${money(s.total, s.currency)}`, s.due_date && `Vence: ${fmtDate(s.due_date)}`, st.payment_info && `\nDatos de pago:\n${st.payment_info}`, "", "¡Gracias por tu confianza!", st.owner_name || brand, [st.phone, "@Mitchells_Visuals"].filter(Boolean).join(" · ")].filter((x) => x !== null && x !== undefined && x !== false).join("\n");
-    const btn = $("#ed-mail"), label = btn.textContent; btn.disabled = true; btn.textContent = "Creando PDF…";
+    const btn = $("#ed-mail"), label = btn.textContent;
+    if (state.mail) {
+      // Envío automático desde el servidor (Resend) con el PDF adjunto
+      if (!confirm(`¿Enviar la factura ${s.number} a ${to}?\n\nSe envía con el PDF adjunto y te llega una copia.`)) return;
+      btn.disabled = true; btn.textContent = "Enviando…";
+      try {
+        const file = await invoicePDF(s);
+        const buf = new Uint8Array(await file.arrayBuffer()); let bin = "";
+        for (let k = 0; k < buf.length; k += 8192) bin += String.fromCharCode.apply(null, buf.subarray(k, k + 8192));
+        const r = await api("send-invoice", { method: "POST", body: { id: s.id, pdf: btoa(bin), filename: file.name } });
+        if (r.invoice) { const k = state.invoices.findIndex((x) => x.id === r.invoice.id); if (k >= 0) state.invoices[k] = r.invoice; state.editing = r.invoice; F.status.value = r.invoice.status; renderAll(); }
+        toast(`✉️ Factura enviada a ${r.to}`);
+      } catch (err) { if (err.message !== "auth") { $("#ed-err").textContent = err.message; toast("No se pudo enviar el correo"); } }
+      btn.disabled = false; btn.textContent = label;
+      return;
+    }
+    btn.disabled = true; btn.textContent = "Creando PDF…";
     let file = null;
     try { file = await invoicePDF(s); } catch (err) { toast(err.message || "No se pudo crear el PDF"); }
     btn.disabled = false; btn.textContent = label;

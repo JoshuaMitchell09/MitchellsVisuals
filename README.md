@@ -55,3 +55,16 @@ Configuración en Cloudflare (una sola vez):
 
 Las tablas se crean solas la primera vez. Para cambiar el código, cambia `ADMIN_CODE` y vuelve a publicar
 (eso también cierra todas las sesiones abiertas).
+
+### Envío automático de facturas por correo (opcional)
+
+El botón **Correo** de la factura envía el PDF directo al correo del cliente usando [Resend](https://resend.com) (plan gratis: 3 000 correos/mes). Si no está configurado, el botón abre tu app de correo con todo listo y descarga el PDF.
+
+1. Crea una cuenta en resend.com y **verifica un dominio propio** (Domains → Add domain; agrega los registros DNS que te da). Sin dominio propio Resend solo deja enviarte correos a ti mismo.
+2. Resend → **API Keys** → crea una clave con permiso "Sending access".
+3. Cloudflare → Pages → mitchellsvisuals → Settings → **Variables and Secrets**:
+   - Secret `RESEND_API_KEY` = la clave de Resend
+   - Variable `MAIL_FROM` = `Mitchell Visuals <facturas@tudominio.com>` (con tu dominio verificado)
+4. Vuelve a desplegar (Deployments → Retry deployment).
+
+Cada correo sale con respuesta a tu correo de Ajustes y te llega una copia oculta.

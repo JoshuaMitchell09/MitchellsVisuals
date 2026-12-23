@@ -58,6 +58,18 @@ Las tablas se crean solas la primera vez. Para cambiar el código, cambia `ADMIN
 
 ### Envío automático de facturas por correo (opcional)
 
+**Sin dominio propio → Brevo** (gratis, 300 correos/día):
+
+1. Crea una cuenta en brevo.com con tu correo (ej. Mitchells_Visuals@outlook.com).
+2. Brevo → **Senders, domains & dedicated IPs → Senders** → agrega ese correo y confírmalo con el código que te llega.
+3. Brevo → **SMTP & API → API Keys** → genera una clave.
+4. Cloudflare → Pages → mitchellsvisuals → Settings → **Variables and Secrets**:
+   - Secret `BREVO_API_KEY` = la clave de Brevo
+   - Variable `MAIL_FROM` = `Mitchell Visuals <Mitchells_Visuals@outlook.com>`
+5. Retry deployment.
+
+**Con dominio propio → Resend** (ver abajo). Si están las dos claves, se usa Brevo.
+
 El botón **Correo** de la factura envía el PDF directo al correo del cliente usando [Resend](https://resend.com) (plan gratis: 3 000 correos/mes). Si no está configurado, el botón abre tu app de correo con todo listo y descarga el PDF.
 
 1. Crea una cuenta en resend.com y **verifica un dominio propio** (Domains → Add domain; agrega los registros DNS que te da). Sin dominio propio Resend solo deja enviarte correos a ti mismo.

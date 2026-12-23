@@ -1,7 +1,9 @@
-/* Envía la factura por correo al cliente con el PDF adjunto (vía Resend).
-   Requiere en Cloudflare Pages:
-     - Secret RESEND_API_KEY  (de resend.com → API Keys)
-     - Variable MAIL_FROM     (ej: "Mitchell Visuals <facturas@tudominio.com>", dominio verificado en Resend)
+/* Envía la factura por correo al cliente con el PDF adjunto.
+   Funciona con UNO de estos servicios (configurado en Cloudflare Pages → Variables and Secrets):
+     A) Brevo (sin dominio propio): Secret BREVO_API_KEY + Variable MAIL_FROM
+        MAIL_FROM = "Mitchell Visuals <tu-correo@outlook.com>" (ese correo verificado en Brevo → Senders)
+     B) Resend (con dominio propio): Secret RESEND_API_KEY + Variable MAIL_FROM
+        MAIL_FROM = "Mitchell Visuals <facturas@tudominio.com>"
    El destinatario SIEMPRE es el correo guardado en la factura (no lo decide el navegador). */
 import { json, readJson, parseInvoice, crToday } from "./_db.js";
 
@@ -11,7 +13,7 @@ const money = (n, cur) => new Intl.NumberFormat("es-CR", { style: "currency", cu
 const fmtDate = (d) => (d ? new Date(d + "T12:00:00Z").toLocaleDateString("es-CR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "");
 
 export async function onRequestPost({ env, request }) {
-  if (!env.RESEND_API_KEY || !env.MAIL_FROM) return json({ error: "El envío automático de correos no está configurado (faltan RESEND_API_KEY y MAIL_FROM en Cloudflare)." }, 503);
+  if (!(env.BREVO_API_KEY || env.RESEND_API_KEY) || !env.MAIL_FROM) return json({ error: "El envío automático de correos no está configurado (falta BREVO_API_KEY o RESEND_API_KEY, y MAIL_FROM, en Cloudflare)." }, 503);
   const b = await readJson(request);
   const id = Number(b && b.id);
   if (!Number.isInteger(id) || id < 1) return json({ error: "Factura inválida." }, 400);
@@ -58,16 +60,34 @@ export async function onRequestPost({ env, request }) {
   <div style="background:#0b0b0c;color:#fff;padding:14px 26px;font-size:13px;text-transform:uppercase;letter-spacing:1px">Cabra solo hay una.</div>
 </div>`;
 
-  const msg = { from: env.MAIL_FROM, to: [to], subject, html, text: lines.join("\n"), attachments: [{ filename, content: pdf }] };
-  if (st.email && EMAIL.test(st.email.trim())) { msg.reply_to = st.email.trim(); if (st.email.trim().toLowerCase() !== to.toLowerCase()) msg.bcc = [st.email.trim()]; }
+  const replyTo = st.email && EMAIL.test(st.email.trim()) ? st.email.trim() : "";
+  const bcc = replyTo && replyTo.toLowerCase() !== to.toLowerCase() ? replyTo : "";
+  const text = lines.join("\n");
 
   let r;
   try {
-    r = await fetch(env.RESEND_API_URL || "https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify(msg),
-    });
+    if (env.BREVO_API_KEY) {
+      // Brevo: "Nombre <correo>" → { name, email }
+      const m = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(env.MAIL_FROM);
+      const sender = m ? { name: m[1].replace(/^"|"$/g, "") || brand, email: m[2].trim() } : { name: brand, email: env.MAIL_FROM.trim() };
+      const body = { sender, to: [{ email: to, name: inv.client }], subject, htmlContent: html, textContent: text, attachment: [{ name: filename, content: pdf }] };
+      if (replyTo) body.replyTo = { email: replyTo };
+      if (bcc) body.bcc = [{ email: bcc }];
+      r = await fetch(env.BREVO_API_URL || "https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: { "api-key": env.BREVO_API_KEY, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(body),
+      });
+    } else {
+      const msg = { from: env.MAIL_FROM, to: [to], subject, html, text, attachments: [{ filename, content: pdf }] };
+      if (replyTo) msg.reply_to = replyTo;
+      if (bcc) msg.bcc = [bcc];
+      r = await fetch(env.RESEND_API_URL || "https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify(msg),
+      });
+    }
   } catch (e) { return json({ error: "No se pudo conectar con el servicio de correo." }, 502); }
   if (!r.ok) {
     let detail = ""; try { detail = (await r.json()).message || ""; } catch {}
